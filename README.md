@@ -35,6 +35,13 @@ The `.sha256` file next to the zip lets you check the download (`Get-FileHash <z
    and the devices in each (see [Default setup](#default-setup-created-on-first-run)).
 3. Select **▶ 모두 시작** (Start all). The **전체 대화** (Conversation) tab shows both directions as they are interpreted.
 
+### Display language
+The UI is in English or Korean. By default it follows the Windows display language: Korean on Korean Windows, English otherwise.
+To choose, select **🌐** at the right end of the status bar (bottom of the window) and pick **Windows setting**, **English** or **한국어**,
+then restart the app when asked (if interpretation is running, the change applies at the next start).
+The choice is saved as `UiLanguage` in `%APPDATA%\SpeedwagonSts\settings.json` (`""` = Windows setting, `"en"`, `"ko"`).
+Labels in this README are given in Korean with the English in parentheses, e.g. **모두 시작** (Start all).
+
 ### Recommended specs (local engine)
 
 | | Minimum | Recommended |
