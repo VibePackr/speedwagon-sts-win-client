@@ -8,6 +8,7 @@ public sealed class LocalEngineForm : Form
     readonly LocalEngineSettings _settings;
     readonly ComboBox _stt = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 430 };
     readonly ComboBox _tts = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 430 };
+    readonly TextBox _hintKo = new() { Width = 300, PlaceholderText = "예: 캐치워즈 리서치, 고남현, Whisper" };
     readonly NumericUpDown _steps = new() { Minimum = 2, Maximum = 12, Width = 70 };
     readonly NumericUpDown _speedEn = new() { Minimum = 0.7m, Maximum = 1.3m, DecimalPlaces = 2, Increment = 0.05m, Width = 70 };
     readonly NumericUpDown _speedKo = new() { Minimum = 0.7m, Maximum = 1.3m, DecimalPlaces = 2, Increment = 0.05m, Width = 70 };
@@ -35,6 +36,7 @@ public sealed class LocalEngineForm : Form
         SelectValue(_stt, settings.SttModel);
         SelectValue(_tts, settings.TtsModel);
         _steps.Value = Math.Clamp(settings.TtsSteps, 2, 12);
+        _hintKo.Text = settings.SttHintKo;
         _maxSpeed.Value = Math.Clamp((decimal)Math.Round(settings.TtsMaxSpeed, 1), 1.0m, 2.0m);
         _speedEn.Value = Math.Clamp((decimal)Math.Round(settings.TtsSpeedEn, 2), 0.7m, 1.3m);
         _speedKo.Value = Math.Clamp((decimal)Math.Round(settings.TtsSpeed, 2), 0.7m, 1.3m);
@@ -65,6 +67,12 @@ public sealed class LocalEngineForm : Form
             grid.SetColumnSpan(c, 2);
         }
         Row("음성 인식", _stt);
+        Row("한국어 인식 힌트", _hintKo);
+        Full(new Label
+        {
+            Text = "자주 나오는 이름·회사명·용어를 쉼표로 적으면 한국어 인식이 그 표기를 따릅니다 (말소리가 충분한 문장에만 적용).",
+            AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, 0, 3, 6),
+        });
         Row("음성 합성", _tts);
         Row("합성 단계", _steps);
         Row("평소 말 빠르기 · 영어 ×", _speedEn);
@@ -92,6 +100,7 @@ public sealed class LocalEngineForm : Form
         _stt.SelectedIndexChanged += (_, _) => { Read(); RefreshList(); };
         _tts.SelectedIndexChanged += (_, _) => { Read(); RefreshList(); };
         _steps.ValueChanged += (_, _) => Read();
+        _hintKo.TextChanged += (_, _) => Read();
         _maxSpeed.ValueChanged += (_, _) => Read();
         _speedEn.ValueChanged += (_, _) => Read();
         _speedKo.ValueChanged += (_, _) => Read();
@@ -112,6 +121,7 @@ public sealed class LocalEngineForm : Form
         _settings.SttModel = (_stt.SelectedItem as ComboItem)?.Value as string ?? "ko-turbo";
         _settings.TtsModel = (_tts.SelectedItem as ComboItem)?.Value as string ?? "supertonic-2";
         _settings.TtsSteps = (int)_steps.Value;
+        _settings.SttHintKo = _hintKo.Text.Trim();
         _settings.TtsMaxSpeed = (float)_maxSpeed.Value;
         _settings.TtsSpeedEn = (float)_speedEn.Value;
         _settings.TtsSpeed = (float)_speedKo.Value;

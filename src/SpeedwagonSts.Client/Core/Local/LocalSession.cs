@@ -137,10 +137,19 @@ public sealed class LocalSession : IStsSession
         var status = Ev("status"); status["stage"] = "transcribing"; Emit(status);
         string requested = item.LangOverride ?? cfg.SourceLang;
         var (samples, gain) = Normalize(item.Chunk.Samples);
-        var stt = await _host.TranscribeAsync(samples, requested is "ko" or "en" ? requested : "auto", ct);
+        var sttLang = requested is "ko" or "en" ? requested : "auto";
+        var hint = HintFor(sttLang, item.Chunk);
+        var stt = await _host.TranscribeAsync(samples, sttLang, ct, hint);
+        bool hinted = hint != null;
+        if (hinted && (LooksBroken(stt.RawText, item.Chunk.DurationMs) || DriftedToEnglish(stt.RawText, hint!)))
+        {
+            // A prompt occasionally sends whisper into a loop or another language: take the plain reading instead.
+            stt = await _host.TranscribeAsync(samples, sttLang, ct);
+            hinted = false;
+        }
         string text = CleanTranscript(stt, item.Chunk);
         var tr = Ev("transcript"); tr["language"] = stt.Language; tr["text"] = text; tr["latency_ms"] = stt.LatencyMs;
-        tr["requested_language"] = requested; tr["input_gain"] = Math.Round(gain, 2); tr["model"] = stt.Model; tr["device"] = stt.Device;
+        tr["requested_language"] = requested; tr["input_gain"] = Math.Round(gain, 2); tr["hint"] = hinted; tr["model"] = stt.Model; tr["device"] = stt.Device;
         if (stt.RawText != text)
         {
             // What whisper said before the filters. Broadcast sign-offs are noise, not speech: log them only.
@@ -296,6 +305,78 @@ public sealed class LocalSession : IStsSession
     }
 
     /// <summary>YouTube / broadcast sign-offs whisper invents on non-speech: never real meeting talk, always dropped.</summary>
+    /// <summary>
+    /// Korean term hint for this chunk, or null. Only for chunks with enough voice (≥ 0.6 s pitched): on short or
+    /// noisy chunks the prompt makes whisper answer in English ("예" → "Yeah") or invent text.
+    /// </summary>
+    string? HintFor(string language, SpeechChunk chunk)
+    {
+        var hint = _host.Settings.SttHintKo?.Trim();
+        if (string.IsNullOrEmpty(hint) || language != "ko" || chunk.PitchedMs < 600) return null;
+        return hint.EndsWith('.') ? hint : hint + ".";
+    }
+
+    /// <summary>
+    /// The hint's Latin-script terms sometimes tip a Korean chunk into English ("어느 이슈가" → "어느 issue gai so so.").
+    /// True when most letters are Latin, not counting acronyms (IBM, UI) and the hint's own terms.
+    /// </summary>
+    internal static bool DriftedToEnglish(string text, string hint)
+    {
+        var allowed = new HashSet<string>(System.Text.RegularExpressions.Regex.Matches(hint, @"[A-Za-z]+").Select(m => m.Value), StringComparer.OrdinalIgnoreCase);
+        int letters = 0, latin = 0;
+        foreach (System.Text.RegularExpressions.Match m in System.Text.RegularExpressions.Regex.Matches(text, @"\p{L}+"))
+        {
+            var w = m.Value;
+            letters += w.Length;
+            bool acronym = w.Length <= 5 && w.All(c => c is >= 'A' and <= 'Z');
+            if (w.All(c => c < 128) && !acronym && !allowed.Contains(w)) latin += w.Length;
+        }
+        return letters > 0 && latin * 10 > letters * 3;
+    }
+
+    /// <summary>Loop or foreign-script garbage: one character repeated 6+ times, letters outside Hangul/Latin, or far too much text.</summary>
+    internal static bool LooksBroken(string text, int durationMs)
+    {
+        if (text.Length == 0) return false;
+        if (System.Text.RegularExpressions.Regex.IsMatch(text, @"(\p{L})\1{5,}")) return true;
+        int letters = 0, foreign = 0;
+        foreach (var c in text)
+        {
+            if (!char.IsLetter(c)) continue;
+            letters++;
+            bool hangul = c >= '\uAC00' && c <= '\uD7A3' || c >= '\u3131' && c <= '\u318E';
+            if (!hangul && !(c < 128)) foreign++;
+        }
+        if (letters > 0 && foreign * 10 > letters) return true;
+        return text.Length > 12 + durationMs / 1000.0 * 15; // ~15 chars/s is already very fast Korean
+    }
+
+    static readonly System.Text.RegularExpressions.Regex SoundTags = new(@"\[[^\]]*\]|\([^\)]*\)|\*[^\*]*\*|[♪♫]+");
+
+    static readonly HashSet<string> Fillers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "아", "어", "음", "으", "오", "우", "흠", "하", "헉", "흐", "에", "엥", "읍", "크", "ㅋ", "ㅎ",
+        "um", "uh", "ah", "oh", "hm", "hmm", "mm", "mhm", "er", "eh", "ha", "huh", "phew", "shoo",
+    };
+
+    /// <summary>Only interjections, hesitation sounds or laughter ("아...", "어 어", "하하하", "Uh, um").</summary>
+    internal static bool IsFillerOnly(string text)
+    {
+        var words = System.Text.RegularExpressions.Regex.Split(text, @"[^\p{L}\p{N}]+").Where(w => w.Length > 0).ToList();
+        if (words.Count == 0) return text.Length > 0;
+        foreach (var w in words)
+        {
+            // A drawn-out or repeated filler: "아아", "하하하하", "음음", "ㅋㅋㅋ", "hmmm".
+            var first = w.Substring(0, 1);
+            bool repeated = w.All(c => c == w[0]) && Fillers.Contains(first);
+            // "하하하", "아하", "헤헤": a repeated pair of filler syllables. Both must be fillers ("오지", "오케" are words).
+            bool laughter = w.Length >= 2 && w.Length % 2 == 0 && Enumerable.Range(0, w.Length / 2).All(i => w.Substring(i * 2, 2) == w.Substring(0, 2))
+                            && Fillers.Contains(w.Substring(0, 1)) && Fillers.Contains(w.Substring(1, 1));
+            if (!Fillers.Contains(w) && !repeated && !laughter && !(w.StartsWith("hm", StringComparison.OrdinalIgnoreCase) && w.Trim('h', 'm', 'H', 'M').Length == 0)) return false;
+        }
+        return true;
+    }
+
     static readonly string[] AlwaysHallucinations =
     {
         "시청해주셔서감사합니다", "구독과좋아요부탁드립니다", "구독좋아요", "다음영상에서만나요", "mbc뉴스", "mbc뉴스이덕영입니다",
@@ -329,9 +410,10 @@ public sealed class LocalSession : IStsSession
     /// </summary>
     static string CleanTranscript(SttResult stt, SpeechChunk chunk)
     {
-        var text = stt.Text.Trim().TrimStart('-', ' ').Trim();
-        if (text.StartsWith('[') && text.EndsWith(']')) return ""; // [BLANK_AUDIO], [Music]
-        if (text.StartsWith('(') && text.EndsWith(')')) return "";
+        // Sound-event captions whisper writes instead of speech: [BLANK_AUDIO], (gurgling), *기침*, ♪ — whole or inline.
+        var text = SoundTags.Replace(stt.Text.Replace("\uFFFD", ""), " ");
+        text = System.Text.RegularExpressions.Regex.Replace(text, @"\s{2,}", " ").Trim().TrimStart('-', ' ').Trim();
+        if (IsFillerOnly(text)) return ""; // "아", "어...", "음", "하하하": nothing to interpret
         if (stt.NoSpeechProb > 0.8) return "";
         var norm = new string(text.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
         if (norm.Length == 0) return "";

@@ -30,6 +30,8 @@ public sealed class VadSegmenter
     const float EndRatio = 0.1f;     // -20 dB under the utterance level = silence
     const float OnsetRatio = 0.03f;  // onset at least -30 dB under the recent speech level
     const int MinPitchedMs = 100;
+    const int WeakPitchedMs = 300;
+    const float MinPitchedRatio = 0.35f;
     const float PitchCorrelation = 0.5f;
 
     readonly short[] _partial = new short[FrameSamples];
@@ -212,6 +214,9 @@ public sealed class VadSegmenter
         int durationMs = frameCount * FrameMs, voicedMs = voiced * FrameMs;
         if (durationMs < MinChunkMs || voicedMs < MinVoicedMs || peak < _chunkThreshold * PeakFactor) return; // silence
         if (pitched * FrameMs < MinPitchedMs) return; // breath / clicks / knocks: no voice in it
+        // Mostly unpitched sound with a little voice in it (coughs, sighs, keyboard + room noise): whisper turns
+        // these into "아", "*쾌*" or "다음 영상에서 만나요". Real short words are pitched for most of their length.
+        if (pitched * FrameMs < WeakPitchedMs && pitched < voiced * MinPitchedRatio) return;
 
         var samples = new short[frameCount * FrameSamples];
         for (int i = 0; i < frameCount; i++) Array.Copy(_frames[i], 0, samples, i * FrameSamples, FrameSamples);

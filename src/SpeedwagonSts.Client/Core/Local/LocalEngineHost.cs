@@ -155,7 +155,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
     }
 
     /// <summary>Transcribe 16 kHz mono PCM16. language: "ko" | "en" | "auto".</summary>
-    public async Task<SttResult> TranscribeAsync(short[] samples, string language, CancellationToken ct)
+    public async Task<SttResult> TranscribeAsync(short[] samples, string language, CancellationToken ct, string? prompt = null)
     {
         var wav = PcmToWav(samples);
         var modelId = LocalEngineCatalog.Profile(Settings.SttModel).ModelFor(language);
@@ -173,6 +173,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
             // Plain json: verbose_json computes token timestamps and costs ~0.4 s per chunk on this class of CPU.
             form.Add(new StringContent("json"), "response_format");
             form.Add(new StringContent("0"), "temperature");
+            if (!string.IsNullOrWhiteSpace(prompt)) form.Add(new StringContent(prompt), "prompt");
             using var res = await Http.PostAsync($"http://127.0.0.1:{w.Port}/inference", form, ct);
             var body = await res.Content.ReadAsStringAsync(ct);
             if (!res.IsSuccessStatusCode) throw new InvalidOperationException($"STT 실패 (HTTP {(int)res.StatusCode}): {body}");

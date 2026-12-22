@@ -119,6 +119,11 @@ public sealed class LocalEngineSettings
     /// listeners following an interpretation; 0.9× ≈ 132 wpm.
     /// </summary>
     public float TtsSpeedEn { get; set; } = 0.9f;
+    /// <summary>
+    /// Names and terms that come up in Korean speech (comma-separated), given to whisper as a prompt so they are
+    /// spelled consistently ("캐치워즈 리서치" instead of 개초어즈 / 캣츠오즈). Empty = no hint.
+    /// </summary>
+    public string SttHintKo { get; set; } = "";
 
     public float BaseSpeed(string lang) => Math.Clamp(lang == "en" ? TtsSpeedEn : TtsSpeed, 0.7f, 1.3f);
     /// <summary>Fastest speaking rate allowed when playback falls behind (1.0–2.0).</summary>
