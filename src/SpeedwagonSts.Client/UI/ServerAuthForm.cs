@@ -15,6 +15,7 @@ sealed class ServerAuthForm : Form
     public ServerAuthForm(string serverUrl)
     {
         Text = "서비스 토큰 (Cloudflare Access, 자동화용)";
+        Icon = Program.AppIcon;
         Font = new Font("Malgun Gothic", 9f);
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;

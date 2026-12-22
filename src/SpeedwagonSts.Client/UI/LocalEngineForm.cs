@@ -26,6 +26,7 @@ public sealed class LocalEngineForm : Form
     {
         _settings = settings;
         Text = "로컬 엔진 (이 PC에서 모든 처리)";
+        Icon = Program.AppIcon;
         Font = new Font("Malgun Gothic", 9f);
         StartPosition = FormStartPosition.CenterParent;
         Size = new Size(720, 560);

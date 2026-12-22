@@ -7,6 +7,15 @@ static class Program
     static readonly string CrashLog = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SpeedwagonSts", "error.log");
 
+    /// <summary>Window icon for every form (the same file as the exe icon).</summary>
+    public static Icon? AppIcon { get; } = LoadIcon();
+
+    static Icon? LoadIcon()
+    {
+        using var s = typeof(Program).Assembly.GetManifestResourceStream("app.ico");
+        return s == null ? null : new Icon(s);
+    }
+
     [STAThread]
     static void Main()
     {

@@ -30,3 +30,6 @@ First release.
 
 ### Diagnostics
 - Optional recording of input, chunks, interpreted speech and events, for finding the cause of misrecognitions.
+
+### Other
+- App and window icon: WelsonJS's official icon (Catswords OSS).

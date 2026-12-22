@@ -45,6 +45,7 @@ public sealed class MainForm : Form, IPipelineHost
         _engine.Log += t => BeginInvokeSafe(() => _health.Text = "로컬 엔진: " + t);
 
         Text = "Speedwagon STS — 실시간 영↔한 동시통역";
+        Icon = Program.AppIcon;
         Font = new Font("Malgun Gothic", 9f);
         Size = new Size(1280, 820);
         MinimumSize = new Size(1000, 640);
