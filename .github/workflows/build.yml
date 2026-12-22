@@ -44,7 +44,8 @@ jobs:
           New-Item -ItemType Directory dist | Out-Null
           Compress-Archive -Path "$pkg/*" -DestinationPath "dist/$env:PACKAGE.zip"
           $hash = (Get-FileHash "dist/$env:PACKAGE.zip" -Algorithm SHA256).Hash.ToLower()
-          "$hash  $env:PACKAGE.zip" | Out-File -Encoding ascii "dist/$env:PACKAGE.zip.sha256"
+          # LF line ending, so `sha256sum -c` works too (Out-File would write CRLF).
+          [IO.File]::WriteAllText("$PWD/dist/$env:PACKAGE.zip.sha256", "$hash  $env:PACKAGE.zip`n")
           Get-ChildItem dist | Format-Table Name, Length
 
       - uses: actions/upload-artifact@v7
