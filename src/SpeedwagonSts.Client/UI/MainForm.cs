@@ -136,7 +136,7 @@ public sealed class MainForm : Form, IPipelineHost
         UpdateCableStatus();
         UpdateServerControls();
 
-        Shown += async (_, _) => await OnShownAsync();
+        Shown += async (_, _) => { RefreshTaskbarIcon(); await OnShownAsync(); };
         FormClosing += OnFormClosing;
         FormClosed += (_, _) => _engine.DisposeAsync().AsTask().Wait(3000);
     }
@@ -160,6 +160,16 @@ public sealed class MainForm : Form, IPipelineHost
     }
 
     IEnumerable<PipelinePanel> Panels => _tabs.TabPages.Cast<TabPage>().Where(t => t.Controls.Count > 0).Select(t => t.Controls[0]).OfType<PipelinePanel>();
+
+    /// <summary>
+    /// The taskbar asks the window for its icon as the window appears. The first layout keeps this window busy then, so the
+    /// taskbar settles for the default icon and asks again only when the icon changes: set a new copy once startup has settled.
+    /// </summary>
+    async void RefreshTaskbarIcon()
+    {
+        await Task.Delay(1500);
+        if (!IsDisposed && Program.AppIcon is { } icon) Icon = new Icon(icon, icon.Size);
+    }
 
     async Task OnShownAsync()
     {
