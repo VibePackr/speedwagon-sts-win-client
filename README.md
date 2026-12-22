@@ -24,8 +24,8 @@ Get `SpeedwagonSts-<version>-win-x64.zip` from [**Releases**](https://github.com
 unzip it anywhere and run `SpeedwagonSts.Client.exe`. Nothing to install: .NET is included.
 The `.sha256` file next to the zip lets you check the download (`Get-FileHash <zip> -Algorithm SHA256`).
 
-- **Requirements:** Windows 10 version 2004 (build 19041) or later, x64. About 4 GB of free disk space and 8 GB of RAM for the local engine.
-  A GPU with a Vulkan driver (most integrated and discrete GPUs) speeds up Korean recognition but is optional.
+- **Requirements:** Windows 10 version 2004 (build 19041) or later, x64. For the local engine see
+  [Recommended specs](#recommended-specs-local-engine) below; server mode needs only a network connection.
 - **For meetings:** install [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (free) and pick **CABLE Output** as the microphone in the meeting app.
 - The exe is not code-signed yet, so Windows SmartScreen may warn on first run: **More info → Run anyway**.
 
@@ -34,6 +34,24 @@ The `.sha256` file next to the zip lets you check the download (`Get-FileHash <z
 2. Check the two tabs that are set up for you — **나 → 상대방** (my microphone → the meeting) and **상대방 → 나** (the meeting → my speakers) —
    and the devices in each (see [Default setup](#default-setup-created-on-first-run)).
 3. Select **▶ 모두 시작** (Start all). The **전체 대화** (Conversation) tab shows both directions as they are interpreted.
+
+### Recommended specs (local engine)
+
+| | Minimum | Recommended |
+| --- | --- | --- |
+| CPU | x64 with AVX2, 4 cores | 6 cores or more (e.g. Ryzen 5 7000 / Core i5 12th gen) |
+| Memory | 8 GB (close other large apps) | 16 GB |
+| GPU | — (everything runs on the CPU) | Any GPU with a Vulkan driver, integrated is fine (Korean recognition runs on it) |
+| Disk | 4 GB free | 4 GB free on an SSD (models load faster) |
+
+- **What it uses** (measured with all engines loaded while interpreting): Korean recognition (Cohere 2B) 1.6 GB,
+  translation (Hy-MT3) 2.0 GB, English recognition (whisper small) 0.4 GB, the app with speech synthesis 0.4 GB — **about 4.3 GB** in total,
+  on top of Windows and the meeting app. Download: about 3.4 GB.
+- **Measured PC:** Ryzen 5 7430U (6 cores, Radeon integrated GPU), 16 GB. Per chunk: Korean recognition 0.5 s on the GPU (0.8 s on the CPU),
+  English 0.45 s; translation about 1 s per sentence; speech 0.3 s.
+- **Below the recommendation** it still works but lags more when people talk without pauses; speech speeds up (up to 2×) to catch up.
+  If the CPU has few cores, close other heavy apps, or use server mode.
+- Other GPUs than the Radeon integrated GPU were not tested; if the GPU fails, the app switches to the CPU by itself.
 
 For the speedwagon-sts server instead of the local engine, choose **서버** (Server) under **엔진** and select **🔑 등록** (Register) to sign in
 (see [Server authentication](#server-authentication-cloudflare-access)).
