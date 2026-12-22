@@ -240,7 +240,18 @@ public sealed class PipelinePanel : UserControl
         split.Panel1.Controls.Add(form);
         split.Panel2.Controls.Add(right);
         Controls.Add(split);
-        HandleCreated += (_, _) => { split.SplitterDistance = 450; };
+        // Place the splitter once the panel has its real size. A direction added while the app runs is created before its
+        // tab is laid out: setting 450 then gets clamped to that small default width and the settings column collapses.
+        const int SettingsWidth = 450;
+        bool placed = false;
+        void PlaceSplitter()
+        {
+            if (placed || split.Width < SettingsWidth + split.SplitterWidth + split.Panel2MinSize) return;
+            split.SplitterDistance = SettingsWidth;
+            placed = true;
+        }
+        split.SizeChanged += (_, _) => PlaceSplitter();
+        HandleCreated += (_, _) => PlaceSplitter();
     }
 
     static DataGridViewTextBoxColumn Col(string name, string header, int width, DataGridViewAutoSizeColumnMode mode) => new()
