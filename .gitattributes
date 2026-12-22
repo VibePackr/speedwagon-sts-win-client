@@ -1,0 +1,5 @@
+* text=auto
+*.cs text diff=csharp
+*.cmd text eol=crlf
+*.slnx text eol=crlf
+*.csproj text eol=crlf

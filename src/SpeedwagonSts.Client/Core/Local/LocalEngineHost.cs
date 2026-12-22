@@ -1,0 +1,418 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Sockets;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Text.Json.Nodes;
+
+namespace SpeedwagonSts.Client.Core.Local;
+
+public sealed record SttResult(string Text, string Language, int LatencyMs, double NoSpeechProb, string Model = "", string Device = "", string RawText = "");
+
+/// <summary>
+/// Owns the on-device engines, shared by every interpretation direction:
+/// whisper-server (STT) and llama-server (MT) as child processes on loopback ports,
+/// and Supertonic TTS in-process. Child processes are tied to a Job object, so they die with this app.
+/// </summary>
+public sealed class LocalEngineHost : IAsyncDisposable
+{
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
+
+    readonly SemaphoreSlim _startLock = new(1, 1);
+    readonly JobObject _job = new();
+    /// <summary>One whisper-server per model in use (e.g. turbo for Korean, small for English).</summary>
+    readonly Dictionary<string, WhisperProc> _whispers = new();
+    Process? _llama;
+    int _llamaPort;
+
+    bool _vulkanFailed;
+
+    WhisperProc StartWhisper(SttModelInfo stt, int ctx, int threads, bool gpu)
+    {
+        int port = FreePort();
+        RaiseLog($"STT 엔진 시작: {stt.File} (audio_ctx {ctx}, {(gpu ? "GPU Vulkan" : "CPU")})");
+        var proc = StartProcess(gpu ? LocalEngineCatalog.WhisperVulkanExe : LocalEngineCatalog.WhisperServerExe,
+            $"-m \"{LocalEngineCatalog.SttModelPath(stt.Id)}\" -t {threads} -ac {ctx} -nt -bo 1 -bs 1 -nf " +
+            $"--host 127.0.0.1 --port {port}", gpu ? "whisper-vulkan" : "whisper");
+        return new WhisperProc { Process = proc, Port = port, Ctx = ctx, Gpu = gpu };
+    }
+
+    /// <summary>True when the turbo model actually runs on the GPU.</summary>
+    public bool SttOnGpu => _whispers.Values.Any(w => w.Gpu && !w.Process.HasExited);
+
+    sealed class WhisperProc
+    {
+        public required Process Process;
+        public required int Port, Ctx;
+        public bool Gpu;
+        public readonly SemaphoreSlim Lock = new(1, 1); // one request at a time; FIFO across sessions
+    }
+    string? _signature;
+    SupertonicTts? _tts;
+
+    public LocalEngineSettings Settings { get; set; } = new();
+    public event Action<string>? Log;
+    public bool IsRunning => _tts != null && _whispers.Count > 0 && _whispers.Values.All(w => !w.Process.HasExited) && _llama is { HasExited: false };
+    public string Description
+    {
+        get
+        {
+            var p = LocalEngineCatalog.Profile(Settings.SttModel);
+            // Device per model as actually running (after a GPU→CPU fallback it says so).
+            string Dev(string model)
+            {
+                if (_whispers.TryGetValue(model, out var w) && !w.Process.HasExited) return w.Gpu ? "GPU" : _vulkanFailed && Settings.SttGpu && model != "small" ? "CPU · GPU 실패" : "CPU";
+                return Settings.SttGpu && model != "small" && LocalEngineCatalog.VulkanSttAvailable ? "GPU" : "CPU";
+            }
+            string stt = p.KoModel == p.EnModel
+                ? $"한국어·영어 {p.KoModel} ({Dev(p.KoModel)})"
+                : $"한국어 {p.KoModel} ({Dev(p.KoModel)}) · 영어 {p.EnModel} ({Dev(p.EnModel)})";
+            int threads = Settings.Threads;
+            return $"인식: {stt} | 번역: Hy-MT3 1.8B (CPU {threads}스레드) | 합성: {LocalEngineCatalog.Tts(Settings.TtsModel).Id} (CPU)";
+        }
+    }
+
+    /// <summary>Start (or restart after a settings change / crash) all engines. Safe to call often.</summary>
+    /// <param name="maxChunkMs">Longest chunk the caller will send; sizes whisper's audio context.</param>
+    public async Task EnsureStartedAsync(int maxChunkMs, CancellationToken ct = default)
+    {
+        var s = Settings.Clone();
+        var profile = LocalEngineCatalog.Profile(s.SttModel);
+        await _startLock.WaitAsync(ct);
+        try
+        {
+            if (!LocalEngineCatalog.IsInstalled(s))
+                throw new InvalidOperationException("로컬 엔진이 설치되지 않았습니다. 상단의 \"로컬 엔진…\"에서 설치하세요.");
+
+            bool restartAll = _signature != s.Signature;
+            var wanted = profile.Models.ToHashSet();
+            foreach (var id in _whispers.Keys.ToList())
+                if (restartAll || !wanted.Contains(id)) KillWhisper(id);
+            foreach (var id in wanted)
+            {
+                var stt = LocalEngineCatalog.Stt(id);
+                // Encoder context: 50 frames/s of audio + margin; never below the model's anti-hallucination minimum.
+                int ctx = Math.Clamp(Math.Max(stt.MinAudioCtx, maxChunkMs / 20 + 64), 1, 1500);
+                if (_whispers.TryGetValue(id, out var cur) && !cur.Process.HasExited && cur.Ctx >= ctx) continue;
+                KillWhisper(id);
+                // small stays on the CPU: at 0.5 s it gains nothing from this iGPU, and it keeps the GPU free for turbo.
+                bool gpu = s.SttGpu && id != "small" && LocalEngineCatalog.VulkanSttAvailable && !_vulkanFailed;
+                _whispers[id] = StartWhisper(stt, ctx, s.Threads, gpu);
+            }
+            if (restartAll || _llama is not { HasExited: false })
+            {
+                Kill(ref _llama);
+                _llamaPort = FreePort();
+                RaiseLog("번역 엔진 시작: Hy-MT3-1.8B-Q4_K_M");
+                // 2 slots: both directions can translate at once.
+                _llama = StartProcess(LocalEngineCatalog.LlamaServerExe,
+                    $"-m \"{LocalEngineCatalog.MtModelPath}\" -t {s.Threads} -c 4096 -np 2 -ngl 0 --jinja --no-webui " +
+                    $"--host 127.0.0.1 --port {_llamaPort}", "llama");
+            }
+            if (restartAll || _tts == null)
+            {
+                _tts?.Dispose();
+                RaiseLog($"TTS 엔진 로드: {s.TtsModel}");
+                _tts = await Task.Run(() => new SupertonicTts(LocalEngineCatalog.TtsModelDir(s.TtsModel), Math.Max(2, s.Threads - 2)), ct);
+            }
+            _signature = s.Signature;
+
+            foreach (var (id, w) in _whispers.ToList())
+            {
+                try { await WaitReadyAsync($"http://127.0.0.1:{w.Port}/", w.Process, "STT", ct); }
+                catch (Exception ex) when (w.Gpu && ex is not OperationCanceledException)
+                {
+                    // Driver / Vulkan trouble: fall back to the CPU build for the rest of this run.
+                    _vulkanFailed = true;
+                    RaiseLog("GPU(Vulkan) 음성 인식을 시작하지 못해 CPU로 전환합니다: " + ex.Message);
+                    KillWhisper(id);
+                    var cpu = StartWhisper(LocalEngineCatalog.Stt(id), w.Ctx, s.Threads, gpu: false);
+                    _whispers[id] = cpu;
+                    await WaitReadyAsync($"http://127.0.0.1:{cpu.Port}/", cpu.Process, "STT", ct);
+                }
+            }
+            await WaitReadyAsync($"http://127.0.0.1:{_llamaPort}/health", _llama!, "번역", ct);
+        }
+        finally { _startLock.Release(); }
+    }
+
+    async Task WaitReadyAsync(string url, Process p, string name, CancellationToken ct)
+    {
+        var sw = Stopwatch.StartNew();
+        while (sw.Elapsed < TimeSpan.FromSeconds(120))
+        {
+            if (p.HasExited) throw new InvalidOperationException($"{name} 엔진이 종료되었습니다 (코드 {p.ExitCode}). 로그: {Tail(p)}");
+            try
+            {
+                using var r = await Http.GetAsync(url, ct);
+                if (r.IsSuccessStatusCode) return;
+            }
+            catch (HttpRequestException) { }
+            await Task.Delay(200, ct);
+        }
+        throw new TimeoutException($"{name} 엔진이 120초 안에 준비되지 않았습니다.");
+    }
+
+    /// <summary>Transcribe 16 kHz mono PCM16. language: "ko" | "en" | "auto".</summary>
+    public async Task<SttResult> TranscribeAsync(short[] samples, string language, CancellationToken ct)
+    {
+        var wav = PcmToWav(samples);
+        var modelId = LocalEngineCatalog.Profile(Settings.SttModel).ModelFor(language);
+        if (!_whispers.TryGetValue(modelId, out var w)) w = _whispers.Values.FirstOrDefault()
+            ?? throw new InvalidOperationException("STT 엔진이 시작되지 않았습니다.");
+        await w.Lock.WaitAsync(ct);
+        try
+        {
+            var sw = Stopwatch.StartNew();
+            using var form = new MultipartFormDataContent();
+            var file = new ByteArrayContent(wav);
+            file.Headers.ContentType = new MediaTypeHeaderValue("audio/wav");
+            form.Add(file, "file", "chunk.wav");
+            form.Add(new StringContent(language), "language");
+            // Plain json: verbose_json computes token timestamps and costs ~0.4 s per chunk on this class of CPU.
+            form.Add(new StringContent("json"), "response_format");
+            form.Add(new StringContent("0"), "temperature");
+            using var res = await Http.PostAsync($"http://127.0.0.1:{w.Port}/inference", form, ct);
+            var body = await res.Content.ReadAsStringAsync(ct);
+            if (!res.IsSuccessStatusCode) throw new InvalidOperationException($"STT 실패 (HTTP {(int)res.StatusCode}): {body}");
+            var o = JsonNode.Parse(body) as JsonObject ?? throw new InvalidDataException("STT 응답 오류");
+            var raw = (o.Str("text") ?? "").Trim();
+            var text = CollapseRepeats(raw);
+            // EN↔KO only: in auto mode the script tells us the language (Hangul → ko, anything else → en).
+            var code = language is "ko" or "en" ? language : IsMostlyHangul(text) ? "ko" : "en";
+            return new SttResult(text, code, (int)sw.ElapsedMilliseconds, 0, modelId, w.Gpu ? "gpu" : "cpu", raw);
+        }
+        finally { w.Lock.Release(); }
+    }
+
+    /// <summary>Stream a translation; onDelta receives text pieces as they are generated.</summary>
+    public async Task<string> TranslateAsync(string text, string targetLang, Action<string> onDelta, CancellationToken ct)
+    {
+        string target = targetLang == "ko" ? "Korean" : "English";
+        // Official Hy-MT3 default-translation prompt (no system prompt).
+        var prompt = $"Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}";
+        var req = new JsonObject
+        {
+            ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
+            ["stream"] = true,
+            ["temperature"] = 0.0,
+            ["top_k"] = 20,
+            ["repeat_penalty"] = 1.05,
+            ["max_tokens"] = Math.Clamp(text.Length * 4, 64, 400),
+            ["cache_prompt"] = true,
+            // One slot per direction: the fixed instruction prefix stays in that slot's KV cache.
+            ["id_slot"] = targetLang == "ko" ? 0 : 1,
+        };
+        using var msg = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{_llamaPort}/v1/chat/completions")
+        {
+            Content = new StringContent(req.ToJsonString(), Encoding.UTF8, "application/json"),
+        };
+        using var res = await Http.SendAsync(msg, HttpCompletionOption.ResponseHeadersRead, ct);
+        if (!res.IsSuccessStatusCode) throw new InvalidOperationException($"번역 실패 (HTTP {(int)res.StatusCode}): {await res.Content.ReadAsStringAsync(ct)}");
+        using var reader = new StreamReader(await res.Content.ReadAsStreamAsync(ct));
+        var sb = new StringBuilder();
+        string? line;
+        while ((line = await reader.ReadLineAsync(ct)) != null)
+        {
+            if (!line.StartsWith("data: ") || line == "data: [DONE]") continue;
+            var delta = JsonNode.Parse(line.AsSpan(6).ToString())?["choices"]?[0]?["delta"]?["content"]?.ToString();
+            if (string.IsNullOrEmpty(delta)) continue;
+            sb.Append(delta);
+            onDelta(delta);
+        }
+        return sb.ToString().Trim();
+    }
+
+    /// <param name="speed">Total speaking rate; the part above <see cref="LocalEngineSettings.ModelSpeedLimit"/> is done by time-stretch.</param>
+    public (byte[] Wav, int DurationMs) Synthesize(string text, string lang, string voice, float? speed = null)
+    {
+        var tts = _tts ?? throw new InvalidOperationException("TTS 엔진이 로드되지 않았습니다.");
+        float total = speed ?? Settings.TtsSpeed;
+        float model = Math.Min(total, Math.Max(LocalEngineSettings.ModelSpeedLimit, Settings.TtsSpeed));
+        var samples = tts.Synthesize(text, lang, voice, Settings.TtsSteps, model);
+        if (total > model + 0.01f) samples = TimeStretch.Speedup(samples, tts.SampleRate, total / model);
+        return (SupertonicTts.ToWav(samples, tts.SampleRate), samples.Length * 1000 / tts.SampleRate);
+    }
+
+    /// <summary>
+    /// Whisper's decoding loop failure: the same sentence repeated ("…합니다. …합니다. …합니다.").
+    /// Keep the first occurrence and drop the repeats (and anything after a run of 3+).
+    /// </summary>
+    internal static string CollapseRepeats(string text) => CollapseWordRepeats(CollapseSentenceRepeats(text));
+
+    /// <summary>"좋아요 좋아요", "네 네 네", "thank you thank you": the same word group back to back (short chunks).</summary>
+    static string CollapseWordRepeats(string text)
+    {
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2) return text;
+        static string Norm(string x) => new string(x.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+        var norm = words.Select(Norm).ToArray();
+        for (int period = 1; period <= words.Length / 2; period++)
+        {
+            bool repeats = true;
+            for (int i = period; i < words.Length && repeats; i++) repeats = norm[i] == norm[i % period];
+            if (repeats && norm.Take(period).Any(w => w.Length > 0)) return string.Join(" ", words.Take(period));
+        }
+        return text;
+    }
+
+    static string CollapseSentenceRepeats(string text)
+    {
+        var parts = System.Text.RegularExpressions.Regex.Split(text, @"(?<=[.!?。？！])\s+");
+        if (parts.Length < 2) return text;
+        static string Norm(string x) => new string(x.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+        var kept = new List<string>();
+        int run = 0;
+        foreach (var p in parts)
+        {
+            if (kept.Count > 0 && Norm(p) == Norm(kept[^1])) { if (++run >= 2) break; continue; }
+            if (run >= 2) break;
+            run = 0;
+            kept.Add(p);
+        }
+        return string.Join(" ", kept).Trim();
+    }
+
+    static bool IsMostlyHangul(string text)
+    {
+        int hangul = 0, latin = 0;
+        foreach (var ch in text)
+        {
+            if (ch is >= '\uAC00' and <= '\uD7A3' or >= '\u1100' and <= '\u11FF' or >= '\u3130' and <= '\u318F') hangul++;
+            else if (char.IsAsciiLetter(ch)) latin++;
+        }
+        return hangul > 0 && hangul * 2 >= latin;
+    }
+
+    static byte[] PcmToWav(short[] samples)
+    {
+        var floats = new float[samples.Length];
+        for (int i = 0; i < samples.Length; i++) floats[i] = samples[i] / 32768f;
+        return SupertonicTts.ToWav(floats, VadSegmenter.SampleRate);
+    }
+
+    readonly Dictionary<int, Queue<string>> _logs = new();
+
+    Process StartProcess(string exe, string args, string tag)
+    {
+        var psi = new ProcessStartInfo(exe, args)
+        {
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true,
+            WorkingDirectory = Path.GetDirectoryName(exe)!,
+            StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+        };
+        var p = Process.Start(psi) ?? throw new InvalidOperationException($"{exe} 실행 실패");
+        _job.Add(p);
+        var q = new Queue<string>();
+        lock (_logs) _logs[p.Id] = q;
+        void OnLine(object? _, DataReceivedEventArgs e)
+        {
+            if (e.Data == null) return;
+            lock (q) { q.Enqueue(e.Data); while (q.Count > 30) q.Dequeue(); }
+        }
+        p.OutputDataReceived += OnLine;
+        p.ErrorDataReceived += OnLine;
+        p.BeginOutputReadLine();
+        p.BeginErrorReadLine();
+        p.EnableRaisingEvents = true;
+        p.Exited += (_, _) => RaiseLog($"{tag} 엔진 프로세스 종료 (코드 {SafeExitCode(p)})");
+        return p;
+    }
+
+    string Tail(Process p)
+    {
+        lock (_logs)
+            if (_logs.TryGetValue(p.Id, out var q))
+                lock (q) return string.Join(" | ", q.TakeLast(5));
+        return "";
+    }
+
+    static int SafeExitCode(Process p) { try { return p.ExitCode; } catch { return -1; } }
+
+    static int FreePort()
+    {
+        var l = new TcpListener(IPAddress.Loopback, 0);
+        l.Start();
+        int port = ((IPEndPoint)l.LocalEndpoint).Port;
+        l.Stop();
+        return port;
+    }
+
+    void KillWhisper(string id)
+    {
+        if (!_whispers.Remove(id, out var w)) return;
+        var p = (Process?)w.Process;
+        Kill(ref p);
+    }
+
+    static void Kill(ref Process? p)
+    {
+        if (p == null) return;
+        try { if (!p.HasExited) p.Kill(true); } catch { }
+        p.Dispose();
+        p = null;
+    }
+
+    void RaiseLog(string text) => Log?.Invoke(text);
+
+    public ValueTask DisposeAsync()
+    {
+        foreach (var id in _whispers.Keys.ToList()) KillWhisper(id);
+        Kill(ref _llama);
+        _tts?.Dispose();
+        _tts = null;
+        _job.Dispose();
+        return ValueTask.CompletedTask;
+    }
+
+    /// <summary>Kill-on-close job: if this app crashes, Windows terminates the engine processes too.</summary>
+    sealed class JobObject : IDisposable
+    {
+        readonly IntPtr _handle = CreateJobObject(IntPtr.Zero, null);
+
+        public JobObject()
+        {
+            var info = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION { BasicLimitInformation = { LimitFlags = 0x2000 /* KILL_ON_JOB_CLOSE */ } };
+            int len = Marshal.SizeOf(info);
+            var ptr = Marshal.AllocHGlobal(len);
+            try
+            {
+                Marshal.StructureToPtr(info, ptr, false);
+                SetInformationJobObject(_handle, 9 /* ExtendedLimitInformation */, ptr, (uint)len);
+            }
+            finally { Marshal.FreeHGlobal(ptr); }
+        }
+
+        public void Add(Process p) { try { AssignProcessToJobObject(_handle, p.Handle); } catch { } }
+        public void Dispose() => CloseHandle(_handle);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern IntPtr CreateJobObject(IntPtr a, string? name);
+        [DllImport("kernel32.dll")] static extern bool SetInformationJobObject(IntPtr job, int infoClass, IntPtr info, uint len);
+        [DllImport("kernel32.dll")] static extern bool AssignProcessToJobObject(IntPtr job, IntPtr process);
+        [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct JOBOBJECT_BASIC_LIMIT_INFORMATION
+        {
+            public long PerProcessUserTimeLimit, PerJobUserTimeLimit;
+            public uint LimitFlags;
+            public UIntPtr MinimumWorkingSetSize, MaximumWorkingSetSize;
+            public uint ActiveProcessLimit;
+            public UIntPtr Affinity;
+            public uint PriorityClass, SchedulingClass;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct IO_COUNTERS { public ulong a, b, c, d, e, f; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+        {
+            public JOBOBJECT_BASIC_LIMIT_INFORMATION BasicLimitInformation;
+            public IO_COUNTERS IoInfo;
+            public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
+        }
+    }
+}

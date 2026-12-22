@@ -1,0 +1,455 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json.Nodes;
+using System.Threading.Channels;
+
+namespace SpeedwagonSts.Client.Core.Local;
+
+/// <summary>
+/// Runs the speedwagon-sts pipeline on this PC: VAD chunking → whisper STT → streaming Hy-MT3
+/// translation → Supertonic TTS per completed clause. Emits the same JSON events as the server
+/// (chunk, status, transcript, translation_delta, translation, audio_meta + audio, chunk_done, done).
+/// </summary>
+public sealed class LocalSession : IStsSession
+{
+    readonly LocalEngineHost _host;
+    readonly Func<PipelineSettings> _settings;
+    readonly VadSegmenter _vad = new();
+    readonly object _vadLock = new();
+    readonly Channel<WorkItem> _queue = Channel.CreateUnbounded<WorkItem>(new UnboundedChannelOptions { SingleReader = true });
+    // Synthesis runs on its own worker so recognition of the next chunk doesn't wait for this chunk's TTS.
+    readonly Channel<TtsItem> _ttsQueue = Channel.CreateUnbounded<TtsItem>(new UnboundedChannelOptions { SingleReader = true });
+    readonly CancellationTokenSource _cts = new();
+    readonly object _doneLock = new();
+    TaskCompletionSource<int>? _doneTcs;
+    Task? _worker, _ttsWorker;
+    int _chunkIndex, _queueDepth, _chunksSinceDone;
+
+    abstract record WorkItem;
+    sealed record ChunkItem(int Index, SpeechChunk Chunk, long EnqueuedTicks, string? LangOverride) : WorkItem;
+    sealed record DoneMarker : WorkItem;
+
+    abstract record TtsItem;
+    sealed record ClauseJob(ChunkContext Ctx, string Text) : TtsItem;
+    sealed record ChunkEnd(ChunkContext Ctx, bool Completed) : TtsItem;
+    sealed record DoneJob : TtsItem;
+
+    /// <summary>Per-chunk state shared by the recognition/translation worker and the TTS worker.</summary>
+    sealed class ChunkContext
+    {
+        public required int Index;
+        public required long EnqueuedTicks;
+        public long QueueWait;
+        public int AudioMs;
+        public string Src = "", Tgt = "", Voice = "";
+        public int SttMs;
+        public long MtMs, Ttfa = -1, TtsTotal;
+        public int Clauses;
+        public bool Announced;
+        public float MaxSpeed;
+        public string Uid => Index.ToString("x8");
+    }
+
+    public LocalSession(LocalEngineHost host, Func<PipelineSettings> settings)
+    {
+        _host = host;
+        _settings = settings;
+        SessionId = "local-" + Guid.NewGuid().ToString("N")[..8];
+    }
+
+    public ConnectionState State { get; private set; } = ConnectionState.Stopped;
+    public string? SessionId { get; }
+    public event Action<ConnectionState>? StateChanged;
+    public event Action<JsonObject>? MessageReceived;
+    public event Action<JsonObject?, byte[]>? AudioReceived;
+    public event Action<string>? Log;
+    public Func<int>? PlaybackBacklogMs { get; set; }
+    public DiagnosticsRecorder? Diagnostics { get; set; }
+
+    public void Start()
+    {
+        _host.Log += RaiseLog;
+        _worker = Task.Run(RunAsync);
+        _ttsWorker = Task.Run(TtsLoopAsync);
+    }
+
+    async Task RunAsync()
+    {
+        SetState(ConnectionState.Connecting);
+        try
+        {
+            RaiseLog("로컬 엔진 준비 중… (처음 시작 시 몇 초 걸립니다)");
+            await _host.EnsureStartedAsync(_settings().MaxChunkMs, _cts.Token);
+        }
+        catch (OperationCanceledException) { SetState(ConnectionState.Stopped); return; }
+        catch (Exception ex)
+        {
+            RaiseLog("로컬 엔진 시작 실패: " + ex.Message);
+            Emit(new JsonObject { ["type"] = "error", ["message"] = ex.Message });
+            SetState(ConnectionState.Stopped);
+            return;
+        }
+
+        ApplyVadSettings();
+        Emit(new JsonObject { ["type"] = "ready", ["session_id"] = SessionId, ["config"] = ConfigEcho() });
+        Emit(new JsonObject { ["type"] = "config_ack", ["config"] = ConfigEcho() });
+        RaiseLog($"로컬 세션 준비됨 ({_host.Description})");
+        SetState(ConnectionState.Ready);
+
+        try
+        {
+            await foreach (var item in _queue.Reader.ReadAllAsync(_cts.Token))
+            {
+                switch (item)
+                {
+                    case ChunkItem c:
+                        var ctx = new ChunkContext { Index = c.Index, EnqueuedTicks = c.EnqueuedTicks, AudioMs = c.Chunk.DurationMs };
+                        bool completed = false;
+                        try { completed = await RecognizeAndTranslateAsync(c, ctx, _cts.Token); }
+                        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { return; }
+                        catch (Exception ex)
+                        {
+                            RaiseLog($"chunk {c.Index} 처리 오류: {ex.Message}");
+                            Emit(new JsonObject { ["type"] = "error", ["chunk_index"] = c.Index, ["utterance_id"] = ctx.Uid, ["message"] = ex.Message });
+                            // A crashed engine is restarted for the next chunk.
+                            try { await _host.EnsureStartedAsync(_settings().MaxChunkMs, _cts.Token); } catch { }
+                        }
+                        finally { _ttsQueue.Writer.TryWrite(new ChunkEnd(ctx, completed)); }
+                        break;
+                    case DoneMarker:
+                        _ttsQueue.Writer.TryWrite(new DoneJob());
+                        break;
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        finally { _ttsQueue.Writer.TryComplete(); }
+    }
+
+    /// <summary>STT, then streaming MT; completed clauses go to the TTS worker as they appear.</summary>
+    async Task<bool> RecognizeAndTranslateAsync(ChunkItem item, ChunkContext ctx, CancellationToken ct)
+    {
+        var cfg = _settings();
+        ctx.QueueWait = Ms(item.EnqueuedTicks);
+        JsonObject Ev(string type) => new() { ["type"] = type, ["utterance_id"] = ctx.Uid, ["chunk_index"] = item.Index };
+
+        // --- STT ---
+        var status = Ev("status"); status["stage"] = "transcribing"; Emit(status);
+        string requested = item.LangOverride ?? cfg.SourceLang;
+        var (samples, gain) = Normalize(item.Chunk.Samples);
+        var stt = await _host.TranscribeAsync(samples, requested is "ko" or "en" ? requested : "auto", ct);
+        string text = CleanTranscript(stt, item.Chunk);
+        var tr = Ev("transcript"); tr["language"] = stt.Language; tr["text"] = text; tr["latency_ms"] = stt.LatencyMs;
+        tr["requested_language"] = requested; tr["input_gain"] = Math.Round(gain, 2); tr["model"] = stt.Model; tr["device"] = stt.Device;
+        if (stt.RawText != text)
+        {
+            // What whisper said before the filters. Broadcast sign-offs are noise, not speech: log them only.
+            bool noise = text.Length == 0 && AlwaysHallucinations.Contains(new string(stt.RawText.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant());
+            tr[noise ? "filtered_text" : "raw_text"] = stt.RawText;
+        }
+        Emit(tr);
+        if (text.Length == 0) return false; // spec: empty transcript → no translation / audio for this chunk
+        bool speak = cfg.TtsPlayback != TtsPlayback.Off; // subtitles-only: don't spend CPU on synthesis
+
+        ctx.SttMs = stt.LatencyMs;
+        ctx.Src = stt.Language;
+        ctx.Tgt = ctx.Src == "ko" ? "en" : "ko";
+        ctx.Voice = ctx.Tgt == "ko" ? cfg.LocalKoVoice : cfg.LocalEnVoice;
+
+        // --- MT (streaming) ---
+        status = Ev("status"); status["stage"] = "translating"; Emit(status);
+        var mtSw = Stopwatch.StartNew();
+        var pending = new StringBuilder();
+        string translation = await _host.TranslateAsync(text, ctx.Tgt, delta =>
+        {
+            var d = Ev("translation_delta"); d["source_lang"] = ctx.Src; d["target_lang"] = ctx.Tgt; d["delta"] = delta; Emit(d);
+            pending.Append(delta);
+            foreach (var clause in TakeCompletedClauses(pending)) if (speak) _ttsQueue.Writer.TryWrite(new ClauseJob(ctx, clause));
+        }, ct);
+        var rest = pending.ToString().Trim();
+        if (rest.Length > 0 && speak) _ttsQueue.Writer.TryWrite(new ClauseJob(ctx, rest));
+        ctx.MtMs = mtSw.ElapsedMilliseconds;
+        var tl = Ev("translation"); tl["source_lang"] = ctx.Src; tl["target_lang"] = ctx.Tgt; tl["text"] = translation; tl["latency_ms"] = ctx.MtMs; Emit(tl);
+        return true;
+    }
+
+    /// <summary>
+    /// Speaking rate for the next clause: the configured base rate while playback keeps up, rising
+    /// by 0.2× per second of audio still waiting to be heard (beyond 0.3 s), capped at TtsMaxSpeed (default 2.0×,
+    /// reached at ~5 s backlog). Above 1.3× the extra rate comes from time-stretch (see ModelSpeedLimit).
+    /// Supertonic changes the predicted duration, so pitch and timbre stay natural.
+    /// </summary>
+    float SpeedFor(int backlogMs)
+    {
+        float baseSpeed = Math.Clamp(_host.Settings.TtsSpeed, 0.8f, 1.5f);
+        float max = Math.Clamp(_host.Settings.TtsMaxSpeed, baseSpeed, 2.0f);
+        float boost = Math.Max(0, backlogMs - 300) / 1000f * 0.2f;
+        return Math.Clamp(baseSpeed + boost, baseSpeed, max);
+    }
+
+    async Task TtsLoopAsync()
+    {
+        try
+        {
+            await foreach (var job in _ttsQueue.Reader.ReadAllAsync(_cts.Token))
+            {
+                switch (job)
+                {
+                    case ClauseJob c when _settings().TtsPlayback == TtsPlayback.Off:
+                        break; // switched to subtitles-only while this clause was waiting
+                    case ClauseJob c:
+                        try { SynthesizeClause(c); }
+                        catch (Exception ex) when (!_cts.IsCancellationRequested)
+                        {
+                            RaiseLog($"chunk {c.Ctx.Index} 음성 합성 오류: {ex.Message}");
+                        }
+                        break;
+                    case ChunkEnd e:
+                        if (e.Completed) EmitChunkDone(e.Ctx);
+                        Interlocked.Decrement(ref _queueDepth);
+                        break;
+                    case DoneJob:
+                        int n = Interlocked.Exchange(ref _chunksSinceDone, 0);
+                        Emit(new JsonObject { ["type"] = "done", ["chunks"] = n });
+                        lock (_doneLock) { _doneTcs?.TrySetResult(n); _doneTcs = null; }
+                        break;
+                }
+                if (job is not ClauseJob && Volatile.Read(ref _queueDepth) == 0)
+                    Emit(new JsonObject { ["type"] = "status", ["stage"] = "idle" });
+            }
+        }
+        catch (OperationCanceledException) { }
+    }
+
+    void SynthesizeClause(ClauseJob job)
+    {
+        var ctx = job.Ctx;
+        if (!ctx.Announced)
+        {
+            Emit(new JsonObject { ["type"] = "status", ["utterance_id"] = ctx.Uid, ["chunk_index"] = ctx.Index, ["stage"] = "synthesizing" });
+            ctx.Announced = true;
+        }
+        int backlog = 0;
+        try { backlog = PlaybackBacklogMs?.Invoke() ?? 0; } catch { }
+        float speed = SpeedFor(backlog);
+        ctx.MaxSpeed = Math.Max(ctx.MaxSpeed, speed);
+
+        var sw = Stopwatch.StartNew();
+        var (wav, durationMs) = _host.Synthesize(job.Text, ctx.Tgt, ctx.Voice, speed);
+        long ms = sw.ElapsedMilliseconds;
+        ctx.TtsTotal += ms;
+        if (ctx.Ttfa < 0) ctx.Ttfa = Ms(ctx.EnqueuedTicks);
+        var meta = new JsonObject
+        {
+            ["type"] = "audio_meta", ["utterance_id"] = ctx.Uid, ["chunk_index"] = ctx.Index,
+            ["language"] = ctx.Tgt, ["voice"] = ctx.Voice, ["text"] = job.Text, ["clause_index"] = ctx.Clauses++,
+            ["format"] = "wav", ["mime_type"] = "audio/wav", ["bytes"] = wav.Length, ["duration_ms"] = durationMs,
+            ["speed"] = Math.Round(speed, 2), ["backlog_ms"] = backlog,
+            ["latency_ms"] = ms, ["ttfa_ms"] = ctx.Ttfa, ["queue_wait_ms"] = ctx.QueueWait,
+        };
+        Emit(meta);
+        Safe(() => AudioReceived?.Invoke(meta, wav));
+    }
+
+    void EmitChunkDone(ChunkContext ctx)
+    {
+        Interlocked.Increment(ref _chunksSinceDone);
+        Emit(new JsonObject
+        {
+            ["type"] = "chunk_done", ["utterance_id"] = ctx.Uid, ["chunk_index"] = ctx.Index,
+            ["source_lang"] = ctx.Src, ["target_lang"] = ctx.Tgt, ["voice"] = ctx.Voice, ["clauses"] = ctx.Clauses,
+            ["audio_ms"] = ctx.AudioMs, ["max_speed"] = Math.Round(ctx.MaxSpeed, 2),
+            ["latency_ms"] = new JsonObject
+            {
+                ["queue_wait"] = ctx.QueueWait, ["stt"] = ctx.SttMs, ["mt"] = ctx.MtMs, ["tts"] = ctx.TtsTotal,
+                ["ttfa"] = Math.Max(ctx.Ttfa, 0), ["total"] = Ms(ctx.EnqueuedTicks),
+            },
+        });
+    }
+
+    /// <summary>
+    /// Cut finished sentences (and long comma clauses) off the front of the streaming translation so
+    /// TTS can start before the whole translation is done. A terminator only counts once the next
+    /// character (whitespace) has arrived, so "3.5" or "p.m." are not split mid-token.
+    /// </summary>
+    static IEnumerable<string> TakeCompletedClauses(StringBuilder buf)
+    {
+        while (true)
+        {
+            var s = buf.ToString();
+            int cut = -1;
+            for (int i = 0; i < s.Length - 1; i++)
+            {
+                char c = s[i];
+                bool sentenceEnd = c is '.' or '?' or '!' or '。' or '？' or '！';
+                bool longComma = c is ',' or '，' && i >= 20;
+                if ((sentenceEnd || longComma) && char.IsWhiteSpace(s[i + 1]) && i >= 3) { cut = i + 1; break; }
+            }
+            if (cut < 0) yield break;
+            var clause = s[..cut].Trim();
+            buf.Remove(0, cut);
+            if (clause.Length > 0) yield return clause;
+        }
+    }
+
+    /// <summary>YouTube / broadcast sign-offs whisper invents on non-speech: never real meeting talk, always dropped.</summary>
+    static readonly string[] AlwaysHallucinations =
+    {
+        "시청해주셔서감사합니다", "구독과좋아요부탁드립니다", "구독좋아요", "다음영상에서만나요", "mbc뉴스", "mbc뉴스이덕영입니다",
+        "thanksforwatching", "thankyouforwatching", "pleasesubscribe", "subtitlesbytheamaraorgcommunity",
+    };
+
+    static readonly string[] Hallucinations =
+    {
+        "감사합니다", "시청해주셔서감사합니다", "구독과좋아요부탁드립니다", "구독좋아요", "다음영상에서만나요", "mbc뉴스",
+        "thankyou", "thanksforwatching", "thankyouforwatching", "pleasesubscribe", "you", "bye", "subtitlesbytheamaraorgcommunity",
+    };
+
+    /// <summary>
+    /// Bring quiet speech up to a normal level before recognition (peak ≈ -6 dBFS, at most ×20).
+    /// Whisper recognizes a quiet microphone noticeably worse even when the speech is clean.
+    /// </summary>
+    internal static (short[] Samples, float Gain) Normalize(short[] input)
+    {
+        int peak = 1;
+        foreach (var x in input) peak = Math.Max(peak, Math.Abs((int)x));
+        float gain = Math.Clamp(16384f / peak, 1f, 20f);
+        if (gain < 1.2f) return (input, 1f);
+        var output = new short[input.Length];
+        for (int i = 0; i < input.Length; i++) output[i] = (short)Math.Clamp(input[i] * gain, -32768, 32767);
+        return (output, gain);
+    }
+
+    /// <summary>
+    /// Drop whisper's classic silence hallucinations ("감사합니다.", "Thank you.") — only on chunks with
+    /// little actual voice, so a real short "감사합니다" from a quiet microphone still gets through.
+    /// </summary>
+    static string CleanTranscript(SttResult stt, SpeechChunk chunk)
+    {
+        var text = stt.Text.Trim().TrimStart('-', ' ').Trim();
+        if (text.StartsWith('[') && text.EndsWith(']')) return ""; // [BLANK_AUDIO], [Music]
+        if (text.StartsWith('(') && text.EndsWith(')')) return "";
+        if (stt.NoSpeechProb > 0.8) return "";
+        var norm = new string(text.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
+        if (norm.Length == 0) return "";
+        if (AlwaysHallucinations.Contains(norm)) return "";
+        if (Hallucinations.Contains(norm) && chunk.VoicedMs < 400) return "";
+        return text;
+    }
+
+    public bool TrySendAudio(byte[] pcm16k)
+    {
+        if (State != ConnectionState.Ready) return false;
+        List<SpeechChunk> chunks;
+        lock (_vadLock) chunks = _vad.Push(pcm16k);
+        foreach (var c in chunks) Enqueue(c, null);
+        return true;
+    }
+
+    void Enqueue(SpeechChunk c, string? langOverride)
+    {
+        int index = Interlocked.Increment(ref _chunkIndex);
+        int depth = Interlocked.Increment(ref _queueDepth);
+        Emit(new JsonObject
+        {
+            ["type"] = "chunk", ["chunk_index"] = index, ["reason"] = c.Reason, ["audio_ms"] = c.DurationMs, ["queue_depth"] = depth,
+            ["voiced_ms"] = c.VoicedMs, ["peak_rms"] = Math.Round(c.PeakRms, 4),
+            ["vad_threshold"] = Math.Round(c.Threshold, 4), ["noise_rms"] = Math.Round(c.NoiseRms, 5), ["pitched_ms"] = c.PitchedMs,
+            ["audio_file"] = Diagnostics?.SaveChunk(index, c.Samples),
+        });
+        _queue.Writer.TryWrite(new ChunkItem(index, c, Stopwatch.GetTimestamp(), langOverride));
+    }
+
+    public bool SendJson(JsonObject msg)
+    {
+        if (State != ConnectionState.Ready) return false;
+        switch (msg.Str("type"))
+        {
+            case "end":
+            case "commit":
+                List<SpeechChunk> chunks;
+                lock (_vadLock) chunks = _vad.Flush();
+                foreach (var c in chunks) Enqueue(c, msg.Str("source_lang"));
+                _queue.Writer.TryWrite(new DoneMarker());
+                return true;
+            case "clear":
+                lock (_vadLock) _vad.Reset();
+                return true;
+            case "config":
+                return SendConfig();
+            case "ping":
+                Emit(new JsonObject { ["type"] = "pong", ["ts"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0 });
+                return true;
+        }
+        return false;
+    }
+
+    public bool SendConfig()
+    {
+        ApplyVadSettings();
+        Emit(new JsonObject { ["type"] = "config_ack", ["config"] = ConfigEcho() });
+        return true;
+    }
+
+    void ApplyVadSettings()
+    {
+        var s = _settings();
+        lock (_vadLock)
+        {
+            _vad.Threshold = Math.Clamp(s.VadThreshold, 0.0, 1.0);
+            _vad.SilenceMs = Math.Clamp(s.VadSilenceMs, 150, 3000);
+            _vad.MaxChunkMs = Math.Clamp(s.MaxChunkMs, 1500, 15000);
+        }
+    }
+
+    JsonObject ConfigEcho()
+    {
+        var c = _settings().ToConfigMessage();
+        c.Remove("type");
+        c["en_voice"] = _settings().LocalEnVoice;
+        c["ko_voice"] = _settings().LocalKoVoice;
+        c["engine"] = "local";
+        return c;
+    }
+
+    public async Task<bool> FlushAsync(TimeSpan timeout)
+    {
+        TaskCompletionSource<int> tcs;
+        lock (_doneLock)
+        {
+            _doneTcs ??= new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+            tcs = _doneTcs;
+        }
+        if (!SendJson(new JsonObject { ["type"] = "end" })) return false;
+        return await Task.WhenAny(tcs.Task, Task.Delay(timeout)) == tcs.Task;
+    }
+
+    static long Ms(long startTicks) => (long)Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds;
+
+    void Emit(JsonObject msg) => Safe(() => MessageReceived?.Invoke(msg));
+
+    void SetState(ConnectionState s)
+    {
+        if (State == s) return;
+        State = s;
+        Safe(() => StateChanged?.Invoke(s));
+    }
+
+    void RaiseLog(string t) => Safe(() => Log?.Invoke(t));
+
+    void Safe(Action a)
+    {
+        try { a(); } catch (Exception ex) { try { Log?.Invoke("이벤트 처리 오류: " + ex.Message); } catch { } }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _host.Log -= RaiseLog;
+        _queue.Writer.TryComplete();
+        _cts.Cancel();
+        if (_worker != null) { try { await _worker; } catch { } }
+        if (_ttsWorker != null) { try { await _ttsWorker; } catch { } }
+        _cts.Dispose();
+        SetState(ConnectionState.Stopped);
+    }
+}

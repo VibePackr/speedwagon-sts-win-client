@@ -1,0 +1,998 @@
+using System.Text.Json.Nodes;
+using NAudio.CoreAudioApi;
+using SpeedwagonSts.Client.Core;
+
+namespace SpeedwagonSts.Client.UI;
+
+public interface IPipelineHost
+{
+    /// <summary>True when everything runs on this PC (no server).</summary>
+    bool LocalMode { get; }
+    /// <summary>Voice catalog of the active engine (edge-tts voices or local Supertonic styles).</summary>
+    VoiceCatalog Voices { get; }
+    SessionFactory CreateSession { get; }
+    /// <summary>Human-readable engine / model summary (recorded in diagnostics).</summary>
+    string EngineDescription { get; }
+    float LocalMaxSpeed { get; }
+    Task<byte[]> PreviewAsync(string lang, string voice, string text);
+    void SaveSettings();
+}
+
+sealed record ComboItem(string Text, object? Value)
+{
+    public override string ToString() => Text;
+}
+
+/// <summary>Settings, controls and live transcript for one interpretation direction.</summary>
+public sealed class PipelinePanel : UserControl
+{
+    const int MaxRows = 300;
+
+    readonly IPipelineHost _host;
+    InterpreterPipeline? _pipeline;
+    bool _loading, _transitioning;
+    float _lastLevel;
+    readonly HashSet<(int, int)> _skipped = new();
+    readonly Dictionary<(int, int), int> _voicedMs = new();
+    long _quietWarnTick = -60_000;
+    bool _lastMuted;
+
+    // settings controls
+    readonly TextBox _name = new() { Dock = DockStyle.Fill };
+    readonly ComboBox _inputKind = Combo();
+    readonly ComboBox _inputSource = Combo();
+    readonly Button _refreshInputs = new() { Text = "↻", Width = 32 };
+    readonly ComboBox _output = Combo();
+    readonly NumericUpDown _outputVol = Num(0, 200, 0, 5);
+    readonly ComboBox _monitor = Combo();
+    readonly NumericUpDown _monitorVol = Num(0, 200, 0, 5);
+    readonly ComboBox _sourceLang = Combo();
+    readonly ComboBox _enVoice = Combo();
+    readonly ComboBox _koVoice = Combo();
+    readonly Button _previewEn = new() { Text = "▶", Width = 32 };
+    readonly Button _previewKo = new() { Text = "▶", Width = 32 };
+    readonly NumericUpDown _vadThreshold = Num(0.001m, 0.2m, 3, 0.001m);
+    readonly NumericUpDown _vadSilence = Num(150, 3000, 0, 50);
+    readonly NumericUpDown _maxChunk = Num(1500, 15000, 0, 100);
+    readonly NumericUpDown _maxLag = Num(0, 60, 0, 1);
+    readonly ComboBox _ttsPlayback = Combo();
+    readonly CheckBox _halfDuplex = new() { Text = "TTS 재생 중 입력 음소거 (피드백 방지)", AutoSize = true };
+    readonly CheckBox _diag = new() { Text = "진단 기록 (청크 음성·인식 결과를 이 PC에 저장)", AutoSize = true };
+    readonly Button _diagOpen = new() { Text = "진단 폴더", Width = 80 };
+    readonly Button _export = new() { Text = "인식 내용 CSV 저장…", Width = 140 };
+
+    /// <summary>Every recognized row since the app started (the grid keeps only the last <see cref="MaxRows"/>).</summary>
+    sealed class Record
+    {
+        public required string No;
+        public DateTime Time;
+        public string Lang = "", Src = "", Dst = "", Status = "";
+    }
+    readonly Dictionary<(int, int), Record> _history = new();
+    readonly List<(int, int)> _historyOrder = new();
+    const int MaxHistory = 50_000;
+    readonly ContextMenuStrip _rowMenu = new();
+    /// <summary>Rows recorded by a diagnostics run: row key → (run folder, chunk index).</summary>
+    readonly Dictionary<(int, int), (string Folder, int Chunk)> _rowDiag = new();
+    string? _diagFolder;
+
+    // run controls
+    readonly Button _start = new() { Text = "시작", Width = 70 };
+    readonly Button _stop = new() { Text = "중지", Width = 70, Enabled = false };
+    readonly Button _flush = new() { Text = "지금 번역", Width = 80, Enabled = false };
+    readonly Button _clear = new() { Text = "초기화", Width = 70, Enabled = false };
+    readonly Label _state = new() { AutoSize = true, Text = "중지됨" };
+    readonly ProgressBar _level = new() { Dock = DockStyle.Fill, Maximum = 100, Height = 14 };
+    readonly Label _hint = new() { AutoSize = true, ForeColor = SystemColors.GrayText, MaximumSize = new Size(400, 0) };
+
+    // output views
+    readonly Label _latest = new()
+    {
+        Dock = DockStyle.Fill, AutoSize = false, Height = 64, Padding = new Padding(6),
+        Font = new Font("Malgun Gothic", 14f, FontStyle.Bold), BackColor = Color.FromArgb(24, 24, 28), ForeColor = Color.White,
+        TextAlign = ContentAlignment.MiddleLeft, AutoEllipsis = true,
+    };
+    readonly DataGridView _grid = new()
+    {
+        Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
+        RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
+        AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells, BackgroundColor = SystemColors.Window,
+    };
+    readonly ListBox _log = new() { Dock = DockStyle.Fill, IntegralHeight = false, HorizontalScrollbar = true };
+    // chunk_index restarts at 1 for every WebSocket session, so rows are keyed by (session epoch, chunk).
+    readonly Dictionary<(int Epoch, int Chunk), DataGridViewRow> _rows = new();
+    // Chunks waiting for chunk_done: key → last activity tick.
+    readonly Dictionary<(int Epoch, int Chunk), long> _pending = new();
+    const int ChunkTimeoutMs = 20_000; // server notes: allow 15–20 s per chunk
+    int _epoch;
+    readonly System.Windows.Forms.Timer _uiTimer = new() { Interval = 100 };
+
+    public PipelinePanel(IPipelineHost host, PipelineSettings settings)
+    {
+        _host = host;
+        Settings = settings;
+        Dock = DockStyle.Fill;
+        BuildLayout();
+        WireEvents();
+
+        _loading = true;
+        _ttsPlayback.Items.AddRange(new object[]
+        {
+            new ComboItem("항상 재생 (건너뛰지 않음)", TtsPlayback.Always),
+            new ComboItem("밀리면 건너뜀 (자막은 모두 표시)", TtsPlayback.SkipWhenBehind),
+            new ComboItem("끄기 (자막만)", TtsPlayback.Off),
+        });
+        _inputKind.Items.AddRange(new object[]
+        {
+            new ComboItem("녹음 장치 (마이크 / CABLE Output)", InputKind.CaptureDevice),
+            new ComboItem("재생 장치 루프백", InputKind.RenderLoopback),
+            new ComboItem("특정 앱 오디오", InputKind.AppAudio),
+            new ComboItem("시스템 오디오 (이 앱 제외)", InputKind.SystemExceptSelf),
+        });
+        _sourceLang.Items.AddRange(new object[]
+        {
+            new ComboItem("한국어 → 영어", "ko"),
+            new ComboItem("영어 → 한국어", "en"),
+            new ComboItem("자동 감지 (청크당 약 0.4초 느림)", "auto"),
+        });
+        _loading = false;
+
+        LoadFromSettings();
+        _uiTimer.Tick += (_, _) => { UpdateLevel(); CheckStalledChunks(); };
+        _uiTimer.Start();
+    }
+
+    public PipelineSettings Settings { get; }
+    public bool IsRunning => _pipeline != null;
+    public event Action? TitleChanged;
+
+    #region layout
+
+    static ComboBox Combo() => new() { DropDownStyle = ComboBoxStyle.DropDownList, Dock = DockStyle.Fill };
+
+    static NumericUpDown Num(decimal min, decimal max, int decimals, decimal step) => new()
+    {
+        Minimum = min, Maximum = max, DecimalPlaces = decimals, Increment = step, Width = 90,
+    };
+
+    void BuildLayout()
+    {
+        var form = new TableLayoutPanel
+        {
+            ColumnCount = 3, Dock = DockStyle.Fill, AutoScroll = true, Padding = new Padding(6),
+        };
+        form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        form.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        form.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+
+        void Row(string label, Control c, Control? extra = null)
+        {
+            int r = form.RowCount++;
+            form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            form.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(3, 7, 3, 3) }, 0, r);
+            form.Controls.Add(c, 1, r);
+            if (extra != null) form.Controls.Add(extra, 2, r);
+        }
+        void Full(Control c)
+        {
+            int r = form.RowCount++;
+            form.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            form.Controls.Add(c, 0, r);
+            form.SetColumnSpan(c, 3);
+        }
+
+        Row("이름", _name);
+        Row("입력 방식", _inputKind);
+        Row("입력 소스", _inputSource, _refreshInputs);
+        Row("출력 장치", _output);
+        Row("출력 볼륨 %", _outputVol);
+        Row("모니터 장치", _monitor);
+        Row("모니터 볼륨 %", _monitorVol);
+        Row("언어", _sourceLang);
+        Row("영어 음성", _enVoice, _previewEn);
+        Row("한국어 음성", _koVoice, _previewKo);
+        Row("VAD 임계값 (최대)", _vadThreshold);
+        Row("무음 판정 ms", _vadSilence);
+        Row("최대 청크 ms", _maxChunk);
+        Row("통역 음성", _ttsPlayback);
+        Row("최대 음성 지연 초", _maxLag);
+        Full(_halfDuplex);
+        Full(_diag);
+        var buttons = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        buttons.Controls.AddRange(new Control[] { _start, _stop, _flush, _clear });
+        Full(buttons);
+        var buttons2 = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        buttons2.Controls.AddRange(new Control[] { _export, _diagOpen });
+        Full(buttons2);
+        Row("상태", _state);
+        Row("입력 레벨", _level);
+        Full(_hint);
+        form.RowCount++;
+        form.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        _grid.Columns.Add(Col("no", "#", 40, DataGridViewAutoSizeColumnMode.None));
+        _grid.Columns.Add(Col("time", "시각", 64, DataGridViewAutoSizeColumnMode.None));
+        _grid.Columns.Add(Col("lang", "언어", 52, DataGridViewAutoSizeColumnMode.None));
+        _grid.Columns.Add(Col("src", "원문", 100, DataGridViewAutoSizeColumnMode.Fill));
+        _grid.Columns.Add(Col("dst", "번역", 100, DataGridViewAutoSizeColumnMode.Fill));
+        _grid.Columns.Add(Col("status", "상태", 140, DataGridViewAutoSizeColumnMode.None));
+        _grid.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
+
+        var right = new TableLayoutPanel { Dock = DockStyle.Fill, RowCount = 3, ColumnCount = 1 };
+        right.RowStyles.Add(new RowStyle(SizeType.Absolute, 70));
+        right.RowStyles.Add(new RowStyle(SizeType.Percent, 75));
+        right.RowStyles.Add(new RowStyle(SizeType.Percent, 25));
+        right.Controls.Add(_latest, 0, 0);
+        right.Controls.Add(_grid, 0, 1);
+        right.Controls.Add(_log, 0, 2);
+
+        var split = new SplitContainer { Dock = DockStyle.Fill, FixedPanel = FixedPanel.Panel1 };
+        split.Panel1.Controls.Add(form);
+        split.Panel2.Controls.Add(right);
+        Controls.Add(split);
+        HandleCreated += (_, _) => { split.SplitterDistance = 450; };
+    }
+
+    static DataGridViewTextBoxColumn Col(string name, string header, int width, DataGridViewAutoSizeColumnMode mode) => new()
+    {
+        Name = name, HeaderText = header, Width = width, AutoSizeMode = mode, SortMode = DataGridViewColumnSortMode.NotSortable,
+        FillWeight = 100,
+    };
+
+    void WireEvents()
+    {
+        _name.TextChanged += (_, _) => { OnSettingChanged(false); TitleChanged?.Invoke(); };
+        _inputKind.SelectedIndexChanged += (_, _) => { if (_loading) return; PopulateInputSources(); OnSettingChanged(false); };
+        _refreshInputs.Click += (_, _) => RefreshDevices();
+        foreach (var c in new[] { _inputSource, _output, _monitor })
+            c.SelectedIndexChanged += (_, _) => OnSettingChanged(false);
+        foreach (var c in new[] { _sourceLang, _enVoice, _koVoice, _ttsPlayback })
+            c.SelectedIndexChanged += (_, _) => OnSettingChanged(true);
+        foreach (var n in new[] { _outputVol, _monitorVol, _vadThreshold, _vadSilence, _maxChunk, _maxLag })
+            n.ValueChanged += (_, _) => OnSettingChanged(true);
+        _halfDuplex.CheckedChanged += (_, _) => OnSettingChanged(true);
+        _diag.CheckedChanged += (_, _) => OnSettingChanged(false);
+        _diagOpen.Click += (_, _) => OpenDiagnosticsFolder(_diagFolder);
+        _export.Click += (_, _) => ExportCsv();
+        _grid.CellValueChanged += (_, e) =>
+        {
+            if (e.RowIndex < 0 || _grid.Rows[e.RowIndex].Tag is not ValueTuple<int, int> k || !_history.TryGetValue(k, out var r)) return;
+            var v = _grid.Rows[e.RowIndex].Cells[e.ColumnIndex].Value as string ?? "";
+            switch (_grid.Columns[e.ColumnIndex].Name)
+            {
+                case "lang": r.Lang = v; break;
+                case "src": r.Src = v; break;
+                case "dst": r.Dst = v; break;
+                case "status": r.Status = v; break;
+            }
+        };
+        SetupRowMenu();
+
+        _previewEn.Click += async (_, _) => await PreviewAsync(_enVoice, "Hello! This is a preview of the interpreter voice.");
+        _previewKo.Click += async (_, _) => await PreviewAsync(_koVoice, "안녕하세요. 통역 음성 미리듣기입니다.");
+        _start.Click += async (_, _) => await StartAsync();
+        _stop.Click += async (_, _) => await StopAsync(graceful: true);
+        _flush.Click += (_, _) => _pipeline?.Flush();
+        _clear.Click += (_, _) => { _pipeline?.ClearAll(); AppendLog("입력 버퍼와 재생 대기열을 비웠습니다."); };
+    }
+
+    #endregion
+
+    #region settings <-> UI
+
+    void LoadFromSettings()
+    {
+        _loading = true;
+        try
+        {
+            _name.Text = Settings.Name;
+            Select(_inputKind, Settings.InputKind);
+            PopulateInputSources();
+            PopulateOutputs();
+            Select(_sourceLang, Settings.SourceLang);
+            ReloadVoices();
+            _outputVol.Value = Math.Clamp(Settings.OutputVolume, 0, 200);
+            _monitorVol.Value = Math.Clamp(Settings.MonitorVolume, 0, 200);
+            _vadThreshold.Value = Math.Clamp((decimal)Settings.VadThreshold, _vadThreshold.Minimum, _vadThreshold.Maximum);
+            _vadSilence.Value = Math.Clamp(Settings.VadSilenceMs, 150, 3000);
+            _maxChunk.Value = Math.Clamp(Settings.MaxChunkMs, 1500, 15000);
+            _maxLag.Value = Math.Clamp(Settings.MaxPlaybackLagSec, 0, 60);
+            Select(_ttsPlayback, Settings.TtsPlayback);
+            _halfDuplex.Checked = Settings.HalfDuplex;
+            _diag.Checked = Settings.Diagnostics;
+        }
+        finally { _loading = false; }
+        UpdateHint();
+    }
+
+    void ReadUi()
+    {
+        Settings.Name = _name.Text.Trim().Length > 0 ? _name.Text.Trim() : "통역";
+        Settings.InputKind = (InputKind)(Selected(_inputKind) ?? InputKind.CaptureDevice);
+        switch (Settings.InputKind)
+        {
+            case InputKind.CaptureDevice:
+            case InputKind.RenderLoopback:
+                Settings.InputDeviceId = Selected(_inputSource) as string;
+                break;
+            case InputKind.AppAudio:
+                Settings.ProcessName = Selected(_inputSource) as string;
+                break;
+        }
+        Settings.OutputDeviceId = Selected(_output) as string;
+        Settings.MonitorDeviceId = Selected(_monitor) as string;
+        Settings.OutputVolume = (int)_outputVol.Value;
+        Settings.MonitorVolume = (int)_monitorVol.Value;
+        Settings.SourceLang = Selected(_sourceLang) as string ?? "auto";
+        if (Selected(_enVoice) is string en) { if (_host.LocalMode) Settings.LocalEnVoice = en; else Settings.EnVoice = en; }
+        if (Selected(_koVoice) is string ko) { if (_host.LocalMode) Settings.LocalKoVoice = ko; else Settings.KoVoice = ko; }
+        Settings.VadThreshold = (double)_vadThreshold.Value;
+        Settings.VadSilenceMs = (int)_vadSilence.Value;
+        Settings.MaxChunkMs = (int)_maxChunk.Value;
+        Settings.MaxPlaybackLagSec = (int)_maxLag.Value;
+        if (!GoesToOtherParty() && Selected(_ttsPlayback) is TtsPlayback tp) Settings.TtsPlayback = tp;
+        Settings.HalfDuplex = _halfDuplex.Checked;
+        Settings.Diagnostics = _diag.Checked;
+    }
+
+    void OnSettingChanged(bool liveApplicable)
+    {
+        if (_loading) return;
+        ReadUi();
+        UpdateHint();
+        _host.SaveSettings();
+        if (liveApplicable) _pipeline?.ApplyLiveSettings(Settings);
+    }
+
+    public void RefreshDevices()
+    {
+        _loading = true;
+        try { PopulateInputSources(); PopulateOutputs(); }
+        finally { _loading = false; }
+        ReadUi();
+    }
+
+    void PopulateInputSources()
+    {
+        var kind = (InputKind)(Selected(_inputKind) ?? InputKind.CaptureDevice);
+        _inputSource.Items.Clear();
+        _inputSource.Enabled = !IsRunning && kind != InputKind.SystemExceptSelf;
+        try
+        {
+            switch (kind)
+            {
+                case InputKind.CaptureDevice:
+                    _inputSource.Items.Add(new ComboItem("시스템 기본 녹음 장치", null));
+                    foreach (var d in AudioDeviceCatalog.CaptureDevices())
+                        _inputSource.Items.Add(new ComboItem(DeviceLabel(d), d.Id));
+                    SelectOrAdd(_inputSource, Settings.InputDeviceId);
+                    break;
+                case InputKind.RenderLoopback:
+                    _inputSource.Items.Add(new ComboItem("시스템 기본 재생 장치", null));
+                    foreach (var d in AudioDeviceCatalog.RenderDevices())
+                        _inputSource.Items.Add(new ComboItem(DeviceLabel(d), d.Id));
+                    SelectOrAdd(_inputSource, Settings.InputDeviceId);
+                    break;
+                case InputKind.AppAudio:
+                    foreach (var a in AudioDeviceCatalog.AudioApps())
+                        _inputSource.Items.Add(new ComboItem(
+                            (a.HasAudioSession ? "🔊 " : "") + a.ProcessName + (a.Title.Length > 0 ? $" — {a.Title}" : ""), a.ProcessName));
+                    if (Settings.ProcessName != null) SelectOrAdd(_inputSource, Settings.ProcessName);
+                    else if (_inputSource.Items.Count > 0) _inputSource.SelectedIndex = 0;
+                    break;
+                case InputKind.SystemExceptSelf:
+                    _inputSource.Items.Add(new ComboItem("모든 시스템 오디오 (이 앱의 통역 음성 제외)", null));
+                    _inputSource.SelectedIndex = 0;
+                    break;
+            }
+        }
+        catch (Exception ex) { AppendLog($"장치 목록 오류: {ex.Message}"); }
+    }
+
+    void PopulateOutputs()
+    {
+        _output.Items.Clear();
+        _monitor.Items.Clear();
+        _output.Items.Add(new ComboItem("(없음 — 자막만)", ""));
+        _output.Items.Add(new ComboItem("시스템 기본 재생 장치", null));
+        _monitor.Items.Add(new ComboItem("(없음)", null));
+        try
+        {
+            foreach (var d in AudioDeviceCatalog.RenderDevices())
+            {
+                _output.Items.Add(new ComboItem(DeviceLabel(d), d.Id));
+                _monitor.Items.Add(new ComboItem(DeviceLabel(d), d.Id));
+            }
+        }
+        catch (Exception ex) { AppendLog($"장치 목록 오류: {ex.Message}"); }
+        SelectOrAdd(_output, Settings.OutputDeviceId);
+        SelectOrAdd(_monitor, Settings.MonitorDeviceId);
+    }
+
+    static string DeviceLabel(AudioDeviceInfo d) =>
+        (d.IsVirtualCable ? "🔌 " : "") + d.Name + (d.IsDefault ? " (기본)" : "");
+
+    /// <summary>Engine mode changed: voice lists and hints depend on it.</summary>
+    public void OnEngineChanged()
+    {
+        ReloadVoices();
+        UpdateHint();
+    }
+
+    public void ReloadVoices()
+    {
+        bool wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            FillVoices(_enVoice, "en", _host.LocalMode ? Settings.LocalEnVoice : Settings.EnVoice);
+            FillVoices(_koVoice, "ko", _host.LocalMode ? Settings.LocalKoVoice : Settings.KoVoice);
+        }
+        finally { _loading = wasLoading; }
+    }
+
+    void FillVoices(ComboBox c, string lang, string current)
+    {
+        c.Items.Clear();
+        foreach (var v in _host.Voices.For(lang)) c.Items.Add(new ComboItem(v.ToString(), v.Id));
+        if (!SelectValue(c, current))
+        {
+            var def = _host.Voices.Defaults.GetValueOrDefault(lang);
+            if (def == null || !SelectValue(c, def))
+            {
+                c.Items.Add(new ComboItem(current, current));
+                c.SelectedIndex = c.Items.Count - 1;
+            }
+        }
+    }
+
+    static object? Selected(ComboBox c) => (c.SelectedItem as ComboItem)?.Value;
+
+    static void Select(ComboBox c, object value)
+    {
+        if (!SelectValue(c, value) && c.Items.Count > 0) c.SelectedIndex = 0;
+    }
+
+    static bool SelectValue(ComboBox c, object? value)
+    {
+        for (int i = 0; i < c.Items.Count; i++)
+            if (Equals((c.Items[i] as ComboItem)?.Value, value)) { c.SelectedIndex = i; return true; }
+        return false;
+    }
+
+    static void SelectOrAdd(ComboBox c, string? value)
+    {
+        if (SelectValue(c, value)) return;
+        c.Items.Add(new ComboItem($"(연결 안 됨) {value}", value));
+        c.SelectedIndex = c.Items.Count - 1;
+    }
+
+    /// <summary>
+    /// The selected output (or monitor) is a virtual cable, i.e. the other party listens to it.
+    /// Their only channel is the voice, so skipping / muting is not offered for this direction.
+    /// </summary>
+    bool GoesToOtherParty()
+    {
+        bool Cable(ComboBox c)
+        {
+            if (c.SelectedItem is not ComboItem item) return false;
+            if (item.Value is "") return false;
+            if (item.Value is string) return AudioDeviceCatalog.IsVirtualCable(item.Text);
+            if (c != _output) return false; // monitor "(없음)"
+            try { using var d = AudioDeviceCatalog.Open(null, NAudio.CoreAudioApi.DataFlow.Render); return AudioDeviceCatalog.IsVirtualCable(d.FriendlyName); }
+            catch { return false; }
+        }
+        return Cable(_output) || Cable(_monitor);
+    }
+
+    string LocalMaxSpeed => _host.LocalMaxSpeed.ToString("0.0#") + "×";
+
+    void UpdatePlaybackUi()
+    {
+        bool toOther = GoesToOtherParty();
+        bool wasLoading = _loading;
+        _loading = true;
+        try
+        {
+            if (toOther) Select(_ttsPlayback, TtsPlayback.Always);
+            else Select(_ttsPlayback, Settings.TtsPlayback);
+        }
+        finally { _loading = wasLoading; }
+        _ttsPlayback.Enabled = !toOther;
+        _maxLag.Enabled = !toOther && Settings.TtsPlayback == TtsPlayback.SkipWhenBehind;
+    }
+
+    void UpdateHint()
+    {
+        UpdatePlaybackUi();
+        string? outName = (_output.SelectedItem as ComboItem)?.Text;
+        var sb = new List<string>();
+        if (GoesToOtherParty())
+            sb.Add($"🔒 상대방이 듣는 출력(가상 케이블)이라 통역 음성은 건너뛰거나 끌 수 없습니다. 밀리면 말 빠르기만 올라갑니다(로컬 엔진 최대 {LocalMaxSpeed}).");
+        else if (Settings.TtsPlayback == TtsPlayback.Off)
+            sb.Add("🔇 통역 음성을 끄고 자막만 표시합니다. 로컬 엔진은 음성 합성을 하지 않아 그만큼 CPU 여유가 생깁니다.");
+        if (Settings.SourceLang == "auto")
+            sb.Add("⏱ 자동 감지는 언어를 고정할 때보다 음성 인식이 청크당 약 0.4초 느립니다. 이 방향의 말하는 언어가 정해져 있다면 \"한국어 → 영어\" 또는 \"영어 → 한국어\"를 선택하세요.");
+        if (Settings.OutputDeviceId != "" && outName != null && AudioDeviceCatalog.IsVirtualCable(outName))
+            sb.Add("통역 음성이 가상 케이블로 나갑니다. 회의 앱(Zoom/Teams/Discord 등)의 마이크를 \"CABLE Output\"으로 지정하세요. 직접 들으려면 모니터 장치를 헤드폰으로 지정하세요.");
+        if (Settings.InputKind == InputKind.SystemExceptSelf)
+            sb.Add("이 앱이 재생하는 통역 음성은 캡처에서 제외되므로 같은 스피커로 출력해도 되돌이 루프가 생기지 않습니다.");
+        if (Settings.InputKind == InputKind.RenderLoopback)
+            sb.Add("루프백 장치와 같은 장치로 출력하면 통역 음성이 다시 입력됩니다. \"시스템 오디오 (이 앱 제외)\" 또는 하프 듀플렉스를 권장합니다.");
+        if (Settings.InputKind is InputKind.AppAudio or InputKind.SystemExceptSelf && !ProcessLoopbackSupported)
+            sb.Add("⚠ 이 방식은 Windows 10 2004 이상이 필요합니다.");
+        _hint.Text = string.Join(Environment.NewLine + Environment.NewLine, sb);
+    }
+
+    static bool ProcessLoopbackSupported => Environment.OSVersion.Version.Build >= 19041;
+
+    #endregion
+
+    #region run
+
+    bool ConfirmRouting()
+    {
+        string? Resolve(string? id, DataFlow flow)
+        {
+            if (id == "") return null;
+            try { using var d = AudioDeviceCatalog.Open(id, flow); return d.ID + "|" + d.FriendlyName; }
+            catch { return null; }
+        }
+        var outDev = Resolve(Settings.OutputDeviceId, DataFlow.Render);
+        var monDev = string.IsNullOrEmpty(Settings.MonitorDeviceId) ? null : Resolve(Settings.MonitorDeviceId, DataFlow.Render);
+        string? warning = null;
+
+        if (Settings.InputKind == InputKind.RenderLoopback && !Settings.HalfDuplex)
+        {
+            var inDev = Resolve(Settings.InputDeviceId, DataFlow.Render);
+            if (inDev != null && (inDev == outDev || inDev == monDev))
+                warning = "입력 루프백 장치와 출력(또는 모니터) 장치가 같습니다. 통역 음성이 다시 번역되는 무한 루프가 생길 수 있습니다.";
+        }
+        if (Settings.InputKind == InputKind.CaptureDevice)
+        {
+            var inDev = Resolve(Settings.InputDeviceId, DataFlow.Capture);
+            var inKey = AudioDeviceCatalog.CableKey(inDev?.Split('|')[1]);
+            if (inKey != null && (inKey == AudioDeviceCatalog.CableKey(outDev?.Split('|')[1]) ||
+                                  inKey == AudioDeviceCatalog.CableKey(monDev?.Split('|')[1])))
+                warning = $"같은 가상 케이블({inKey})의 Output을 녹음하면서 Input으로 출력합니다. 통역 음성이 다시 입력되는 루프가 생깁니다.";
+        }
+        if (warning == null) return true;
+        return MessageBox.Show(this, warning + "\n\n그래도 시작할까요?", "오디오 경로 확인",
+            MessageBoxButtons.YesNo, MessageBoxIcon.Warning) == DialogResult.Yes;
+    }
+
+    public async Task StartAsync()
+    {
+        if (IsRunning || _transitioning) return;
+        ReadUi();
+        if (!ConfirmRouting()) return;
+
+        _transitioning = true;
+        SetRunningUi(true);
+        _state.Text = "시작 중…";
+        var p = new InterpreterPipeline(Settings, _host.CreateSession);
+        p.Log += t => Ui(() => AppendLog(t));
+        p.StateChanged += s => Ui(() => ShowState(s));
+        p.ServerEvent += m => Ui(() => HandleServerEvent(m));
+        p.Level += (rms, muted) => { _lastLevel = rms; _lastMuted = muted; };
+        if (Settings.Diagnostics)
+        {
+            try
+            {
+                p.Diagnostics = new DiagnosticsRecorder(Settings.Name, Settings, _host.LocalMode, _host.EngineDescription);
+                _diagFolder = p.Diagnostics.Folder;
+                AppendLog("진단 기록: " + _diagFolder + (_host.LocalMode ? "" : " (서버 모드: 청크별 음성은 서버가 나누므로 input.wav만 저장)"));
+            }
+            catch (Exception ex) { AppendLog("진단 기록을 시작하지 못했습니다: " + ex.Message); }
+        }
+        try
+        {
+            await p.StartAsync();
+            _pipeline = p;
+            _host.SaveSettings();
+        }
+        catch (Exception ex)
+        {
+            AppendLog($"시작 실패: {ex.Message}");
+            MessageBox.Show(this, ex.Message, "시작 실패", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            SetRunningUi(false);
+            _state.Text = "중지됨";
+        }
+        finally { _transitioning = false; }
+    }
+
+    public async Task StopAsync(bool graceful)
+    {
+        var p = _pipeline;
+        if (p == null || _transitioning) return;
+        _transitioning = true;
+        _stop.Enabled = _flush.Enabled = _clear.Enabled = false;
+        _state.Text = graceful ? "마무리 중…" : "중지 중…";
+        try
+        {
+            if (graceful) await p.StopGracefullyAsync();
+            else await p.DisposeAsync();
+        }
+        catch (Exception ex) { AppendLog($"중지 오류: {ex.Message}"); }
+        finally
+        {
+            _pipeline = null;
+            _transitioning = false;
+            SetRunningUi(false);
+            _state.Text = "중지됨";
+            _level.Value = 0;
+        }
+    }
+
+    void SetRunningUi(bool running)
+    {
+        _start.Enabled = !running;
+        _stop.Enabled = _flush.Enabled = _clear.Enabled = running;
+        _inputKind.Enabled = _output.Enabled = _monitor.Enabled = _refreshInputs.Enabled = !running;
+        _inputSource.Enabled = !running && (InputKind)(Selected(_inputKind) ?? InputKind.CaptureDevice) != InputKind.SystemExceptSelf;
+        _diag.Enabled = !running; // takes effect at the next start
+    }
+
+    #region diagnostics
+
+    void SetupRowMenu()
+    {
+        var mark = new ToolStripMenuItem("오인식으로 표시…");
+        var play = new ToolStripMenuItem("이 청크 음성 재생");
+        var open = new ToolStripMenuItem("진단 폴더 열기");
+        _rowMenu.Items.AddRange(new ToolStripItem[] { mark, play, open });
+        _grid.CellMouseDown += (_, e) =>
+        {
+            if (e.Button != MouseButtons.Right || e.RowIndex < 0) return;
+            _grid.ClearSelection();
+            _grid.Rows[e.RowIndex].Selected = true;
+            _grid.CurrentCell = _grid.Rows[e.RowIndex].Cells[Math.Max(e.ColumnIndex, 0)];
+        };
+        _rowMenu.Opening += (_, e) =>
+        {
+            var d = SelectedDiag();
+            if (d == null) { e.Cancel = true; return; }
+            play.Enabled = File.Exists(ChunkFile(d.Value));
+        };
+        mark.Click += (_, _) => MarkSelected();
+        play.Click += async (_, _) =>
+        {
+            if (SelectedDiag() is not { } d) return;
+            try { await ClipPlayer.PlayOnceAsync(await File.ReadAllBytesAsync(ChunkFile(d)), string.IsNullOrEmpty(Settings.MonitorDeviceId) ? null : Settings.MonitorDeviceId); }
+            catch (Exception ex) { AppendLog("재생 실패: " + ex.Message); }
+        };
+        open.Click += (_, _) => OpenDiagnosticsFolder(SelectedDiag()?.Folder);
+        _grid.ContextMenuStrip = _rowMenu;
+    }
+
+    static string ChunkFile((string Folder, int Chunk) d) => Path.Combine(d.Folder, $"chunk_{d.Chunk:D4}.wav");
+
+    (string Folder, int Chunk)? SelectedDiag()
+    {
+        if (_grid.CurrentRow?.Tag is not ValueTuple<int, int> key) return null;
+        return _rowDiag.TryGetValue(key, out var d) ? d : null;
+    }
+
+    void MarkSelected()
+    {
+        if (_grid.CurrentRow is not { Tag: ValueTuple<int, int> key } row || !_rowDiag.TryGetValue(key, out var d)) return;
+        var src = row.Cells["src"].Value as string ?? "";
+        var correct = Prompt("오인식으로 표시", $"인식 결과:\n{src}\n\n실제로 한 말을 입력하세요 (모르면 비워 두세요):", src);
+        if (correct == null) return;
+        try
+        {
+            DiagnosticsRecorder.Mark(d.Folder, key.Item1, d.Chunk, row.Cells["lang"].Value as string, src, row.Cells["dst"].Value as string,
+                correct.Trim().Length == 0 || correct == src ? null : correct.Trim());
+            row.Cells["status"].Value = "🚩 오인식 표시됨\n" + (row.Cells["status"].Value as string ?? "");
+            AppendLog($"오인식 표시: #{d.Chunk} → {Path.Combine(d.Folder, "marks.jsonl")}");
+        }
+        catch (Exception ex) { AppendLog("표시 저장 실패: " + ex.Message); }
+    }
+
+    string? Prompt(string title, string message, string initial)
+    {
+        using var f = new Form { Text = title, FormBorderStyle = FormBorderStyle.FixedDialog, StartPosition = FormStartPosition.CenterParent,
+                                 MinimizeBox = false, MaximizeBox = false, ClientSize = new Size(520, 190), Font = Font };
+        var label = new Label { Text = message, Left = 10, Top = 10, Width = 500, Height = 95 };
+        var box = new TextBox { Text = initial, Left = 10, Top = 110, Width = 500 };
+        var ok = new Button { Text = "저장", DialogResult = DialogResult.OK, Left = 340, Top = 148, Width = 80 };
+        var cancel = new Button { Text = "취소", DialogResult = DialogResult.Cancel, Left = 430, Top = 148, Width = 80 };
+        f.Controls.AddRange(new Control[] { label, box, ok, cancel });
+        f.AcceptButton = ok; f.CancelButton = cancel;
+        return f.ShowDialog(this) == DialogResult.OK ? box.Text : null;
+    }
+
+    void OpenDiagnosticsFolder(string? folder)
+    {
+        var path = folder != null && Directory.Exists(folder) ? folder : DiagnosticsRecorder.Root;
+        Directory.CreateDirectory(path);
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", $"\"{path}\"") { UseShellExecute = true }); }
+        catch (Exception ex) { AppendLog("폴더 열기 실패: " + ex.Message); }
+    }
+
+    #endregion
+
+    void ShowState(ConnectionState s)
+    {
+        if (!IsRunning && s == ConnectionState.Stopped) return;
+        if (s == ConnectionState.Reconnecting) MarkPendingLost();
+        _state.Text = s switch
+        {
+            ConnectionState.Connecting => "연결 중…",
+            ConnectionState.Ready => "통역 중",
+            ConnectionState.Reconnecting => "재연결 중… (연결되면 자동 재개, 그동안의 음성은 통역되지 않음)",
+            _ => "중지됨",
+        };
+        _state.ForeColor = s == ConnectionState.Ready ? Color.ForestGreen : s == ConnectionState.Reconnecting ? Color.DarkOrange : SystemColors.ControlText;
+    }
+
+    void UpdateLevel()
+    {
+        if (!IsRunning) return;
+        float rms = _lastLevel;
+        double db = rms > 0 ? 20 * Math.Log10(rms) : -90;
+        _level.Value = (int)Math.Clamp((db + 60) / 60 * 100, 0, 100);
+        _lastLevel *= 0.6f;
+        bool speaking = _pipeline?.IsSpeaking == true;
+        int backlog = _pipeline?.BacklogMs ?? 0;
+        var wait = backlog >= 1000 ? $" (대기 음성 {backlog / 1000.0:F1}초)" : "";
+        var suffix = (_lastMuted ? " · 🔇 재생 중 입력 음소거" : speaking ? " · 🔊 재생 중" : "") + wait;
+        var baseText = _state.Text.Split(" · ")[0];
+        _state.Text = baseText + suffix;
+    }
+
+    async Task PreviewAsync(ComboBox voiceCombo, string text)
+    {
+        if (Selected(voiceCombo) is not string voice) return;
+        var btn = voiceCombo == _enVoice ? _previewEn : _previewKo;
+        btn.Enabled = false;
+        try
+        {
+            var mp3 = await _host.PreviewAsync(voiceCombo == _enVoice ? "en" : "ko", voice, text);
+            // Preview on the monitor or default speakers — never into the virtual cable (the meeting would hear it).
+            var device = !string.IsNullOrEmpty(Settings.MonitorDeviceId) ? Settings.MonitorDeviceId : null;
+            await Task.Run(() => ClipPlayer.PlayOnceAsync(mp3, device));
+        }
+        catch (Exception ex) { AppendLog($"미리듣기 실패: {ex.Message}"); }
+        finally { btn.Enabled = true; }
+    }
+
+    #endregion
+
+    #region server events -> transcript grid
+
+    void HandleServerEvent(JsonObject m)
+    {
+        var type = m.Str("type");
+        var ci = m.Int("chunk_index");
+        if (ci != null && type is not ("chunk_done" or "error" or "playback_skipped")) _pending[(_epoch, ci.Value)] = Environment.TickCount64;
+        switch (type)
+        {
+            case "ready":
+                _epoch++;
+                break;
+            case "chunk" when ci != null:
+                SetCell(ci.Value, "status", $"수신 {m.Int("audio_ms")}ms ({m.Str("reason")})");
+                if (m.Int("voiced_ms") is int vms) _voicedMs[(_epoch, ci.Value)] = vms;
+                if (m["peak_rms"]?.GetValue<double>() is double pk && pk < 0.01 && Environment.TickCount64 - _quietWarnTick > 60_000)
+                {
+                    _quietWarnTick = Environment.TickCount64;
+                    AppendLog($"🎙 입력 음량이 매우 작습니다 (말소리 최대 RMS {pk:F4}). 인식은 되지만 정확도가 떨어집니다 — " +
+                              "Windows 소리 설정에서 이 마이크의 입력 볼륨을 올려 주세요.");
+                }
+                break;
+            case "status" when ci != null:
+                SetCell(ci.Value, "status", m.Str("stage") switch
+                {
+                    "transcribing" => "음성 인식 중…",
+                    "translating" => "번역 중…",
+                    "synthesizing" => "음성 합성 중…",
+                    var s => s ?? "",
+                });
+                break;
+            case "transcript" when ci != null:
+            {
+                var text = m.Str("text") ?? "";
+                SetCell(ci.Value, "lang", m.Str("language") ?? "");
+                SetCell(ci.Value, "src", text);
+                if (text.Length == 0)
+                {
+                    var key = (_epoch, ci.Value);
+                    _pending.Remove(key);
+                    var raw = m.Str("raw_text") ?? "";
+                    int voicedMs = _voicedMs.GetValueOrDefault(key);
+                    if (raw.Length > 0)
+                    {
+                        // Whisper heard something but a filter judged it a silence hallucination: show it, don't hide it.
+                        SetCell(ci.Value, "src", raw);
+                        SetCell(ci.Value, "status", "🚫 무시됨 — 무음 환각으로 판단 (말소리가 짧음)");
+                        Row(ci.Value).DefaultCellStyle.ForeColor = SystemColors.GrayText;
+                    }
+                    else if (voicedMs >= 600)
+                    {
+                        SetCell(ci.Value, "status", $"⚠ 말소리 {voicedMs}ms를 받았지만 인식 결과 없음");
+                        Row(ci.Value).DefaultCellStyle.ForeColor = SystemColors.GrayText;
+                    }
+                    else
+                    {
+                        if (_history.Remove(key)) _historyOrder.Remove(key);
+                        if (_rows.Remove(key, out var emptyRow) && emptyRow.DataGridView != null)
+                            _grid.Rows.Remove(emptyRow); // noise / trailing flush: nothing to show
+                    }
+                }
+                break;
+            }
+            case "translation_delta" when ci != null:
+            {
+                var row = Row(ci.Value);
+                var cur = row.Cells["dst"].Value as string ?? "";
+                row.Cells["dst"].Value = cur + m.Str("delta");
+                ShowLatest(m.Str("target_lang"), cur + m.Str("delta"));
+                break;
+            }
+            case "translation" when ci != null:
+                SetCell(ci.Value, "dst", m.Str("text") ?? "");
+                SetCell(ci.Value, "lang", $"{m.Str("source_lang")}→{m.Str("target_lang")}");
+                ShowLatest(m.Str("target_lang"), m.Str("text"));
+                break;
+            case "chunk_done" when ci != null:
+            {
+                _pending.Remove((_epoch, ci.Value));
+                var lat = m["latency_ms"] as JsonObject;
+                var row = Row(ci.Value);
+                bool skipped = _skipped.Contains((_epoch, ci.Value));
+                var speed = m["max_speed"]?.GetValue<double>() ?? 0;
+                var speedText = speed >= 1.15 ? $" · 말빠르기 최대 {speed:F2}×" : "";
+                var text = lat == null ? "완료" :
+                    $"완료 · 첫음성 {lat.Int("ttfa")}ms{speedText}\nSTT {lat.Int("stt")} / MT {lat.Int("mt")} / TTS {lat.Int("tts")}";
+                row.Cells["status"].Value = skipped ? "⏭ 지연 상한으로 음성 일부 건너뜀\n" + text : text;
+                break;
+            }
+            case "playback_skipped" when ci != null:
+            {
+                var key = (_epoch, ci.Value);
+                if (!_rows.TryGetValue(key, out var row) || row.DataGridView == null) break;
+                _skipped.Add(key);
+                var cur = row.Cells["status"].Value as string ?? "";
+                if (!cur.StartsWith("⏭")) row.Cells["status"].Value = "⏭ 지연 상한으로 음성 일부 건너뜀\n" + cur;
+                AppendLog($"음성 건너뜀 (최대 지연 {Settings.MaxPlaybackLagSec}초 초과): {m.Str("text")}");
+                break;
+            }
+            case "error":
+                if (ci != null)
+                {
+                    _pending.Remove((_epoch, ci.Value));
+                    SetCell(ci.Value, "status", "오류: " + m.Str("message"));
+                }
+                break;
+        }
+    }
+
+    /// <summary>Flag chunks with no progress for 20 s (called from the UI timer).</summary>
+    void CheckStalledChunks()
+    {
+        if (_pending.Count == 0) return;
+        long now = Environment.TickCount64;
+        foreach (var (key, tick) in _pending.ToList())
+        {
+            if (now - tick < ChunkTimeoutMs) continue;
+            _pending.Remove(key);
+            if (_rows.TryGetValue(key, out var row) && row.DataGridView != null)
+                row.Cells["status"].Value = "⚠ 20초 넘게 응답 없음";
+        }
+    }
+
+    /// <summary>The connection dropped: in-flight chunks of the old session will never complete.</summary>
+    void MarkPendingLost()
+    {
+        foreach (var key in _pending.Keys)
+            if (_rows.TryGetValue(key, out var row) && row.DataGridView != null)
+                row.Cells["status"].Value = "연결 끊김 — 결과 유실";
+        _pending.Clear();
+    }
+
+    void ShowLatest(string? lang, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return;
+        _latest.Text = (lang != null ? $"[{lang}] " : "") + text;
+    }
+
+    /// <summary>Save everything recognized in this tab (not only the rows still on screen) as CSV for Excel.</summary>
+    void ExportCsv()
+    {
+        var rows = ExportRows();
+        if (rows.Count == 0)
+        {
+            MessageBox.Show(this, "아직 인식된 내용이 없습니다.", "CSV 저장", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
+        var safeName = new string(Settings.Name.Select(c => Path.GetInvalidFileNameChars().Contains(c) || c == '→' ? '-' : c).ToArray()).Replace(" ", "");
+        using var dlg = new SaveFileDialog
+        {
+            Title = "인식 내용 CSV로 저장",
+            Filter = "CSV 파일 (*.csv)|*.csv",
+            FileName = $"통역기록_{safeName}_{rows[0].Time:yyyyMMdd-HHmm}.csv",
+            InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
+        };
+        if (dlg.ShowDialog(this) != DialogResult.OK) return;
+        try
+        {
+            // UTF-8 with BOM so Excel opens Korean correctly.
+            File.WriteAllText(dlg.FileName, BuildCsv(rows), new System.Text.UTF8Encoding(true));
+            AppendLog($"인식 내용 {rows.Count}건을 저장했습니다: {dlg.FileName}");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show(this, "저장하지 못했습니다: " + ex.Message, "CSV 저장", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    List<Record> ExportRows() => _historyOrder.Select(k => _history[k]).Where(r => r.Src.Length > 0 || r.Dst.Length > 0).ToList();
+
+    static string BuildCsv(List<Record> rows)
+    {
+        static string Q(string v)
+        {
+            v = v.Replace("\r\n", "\n").Replace('\r', '\n');
+            if (v.Length > 0 && v[0] is '=' or '+' or '@') v = "'" + v; // don't let Excel run it as a formula
+            return v.IndexOfAny(new[] { ',', '"', '\n' }) >= 0 || v.StartsWith(' ') ? "\"" + v.Replace("\"", "\"\"") + "\"" : v;
+        }
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("번호,날짜,시각,언어,원문,번역,상태");
+        foreach (var r in rows)
+            sb.AppendLine(string.Join(",", Q(r.No), r.Time.ToString("yyyy-MM-dd"), r.Time.ToString("HH:mm:ss"),
+                Q(r.Lang), Q(r.Src), Q(r.Dst), Q(r.Status.Replace("\n", " / "))));
+        return sb.ToString();
+    }
+
+    void SetCell(int chunk, string column, string value) => Row(chunk).Cells[column].Value = value;
+
+    DataGridViewRow Row(int chunk)
+    {
+        var key = (_epoch, chunk);
+        if (_rows.TryGetValue(key, out var existing) && existing.DataGridView != null) return existing;
+        // After a reconnect chunk numbers restart, so show "session-chunk" (e.g. 2-1).
+        object no = _epoch <= 1 ? chunk : $"{_epoch}-{chunk}";
+        int idx = _grid.Rows.Add(no, DateTime.Now.ToString("HH:mm:ss"), "", "", "", "");
+        var row = _grid.Rows[idx];
+        row.Tag = key;
+        _rows[key] = row;
+        if (!_history.ContainsKey(key))
+        {
+            _history[key] = new Record { No = no.ToString()!, Time = DateTime.Now };
+            _historyOrder.Add(key);
+            if (_historyOrder.Count > MaxHistory) { _history.Remove(_historyOrder[0]); _historyOrder.RemoveAt(0); }
+        }
+        if (_pipeline?.Diagnostics is { } diag || (_transitioning && _diagFolder != null && Settings.Diagnostics))
+            _rowDiag[key] = ((_pipeline?.Diagnostics?.Folder) ?? _diagFolder!, chunk);
+        while (_grid.Rows.Count > MaxRows)
+        {
+            var first = _grid.Rows[0];
+            if (first.Tag is ValueTuple<int, int> k) { _rows.Remove(k); _pending.Remove(k); _skipped.Remove(k); _rowDiag.Remove(k); _voicedMs.Remove(k); }
+            _grid.Rows.RemoveAt(0);
+        }
+        _grid.FirstDisplayedScrollingRowIndex = _grid.Rows.Count - 1;
+        return row;
+    }
+
+    #endregion
+
+    void AppendLog(string text)
+    {
+        _log.Items.Add($"{DateTime.Now:HH:mm:ss}  {text}");
+        while (_log.Items.Count > 500) _log.Items.RemoveAt(0);
+        _log.TopIndex = _log.Items.Count - 1;
+    }
+
+    void Ui(Action a)
+    {
+        if (IsDisposed || !IsHandleCreated) return;
+        try { BeginInvoke(a); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _uiTimer.Dispose();
+        base.Dispose(disposing);
+    }
+}
