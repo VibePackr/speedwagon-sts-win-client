@@ -41,6 +41,15 @@ public sealed class LocalEngineHost : IAsyncDisposable
                 gpu ? "crispasr-vulkan" : "crispasr");
             return new WhisperProc { Process = crisp, Port = port, Ctx = int.MaxValue, Gpu = gpu, Model = stt };
         }
+        if (stt.IsLlama)
+        {
+            // Cohere Nano: llama-server's audio transcription endpoint, model + audio encoder (mmproj), CPU.
+            RaiseLog($"STT 엔진 시작: {stt.File} (llama.cpp, CPU)");
+            var llama = StartProcess(LocalEngineCatalog.LlamaServerExe,
+                $"-m \"{model}\" --mmproj \"{LocalEngineCatalog.SttMmprojPath(stt.Id)}\" -t {threads} -ngl 0 --no-webui " +
+                $"--host 127.0.0.1 --port {port}", "stt-llama");
+            return new WhisperProc { Process = llama, Port = port, Ctx = int.MaxValue, Gpu = false, Model = stt };
+        }
         RaiseLog($"STT 엔진 시작: {stt.File} (audio_ctx {ctx}, {(gpu ? "GPU Vulkan" : "CPU")})");
         var proc = StartProcess(gpu ? LocalEngineCatalog.WhisperVulkanExe : LocalEngineCatalog.WhisperServerExe,
             $"-m \"{model}\" -t {threads} -ac {ctx} -nt -bo 1 -bs 1 -nf " +
@@ -49,7 +58,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
     }
 
     /// <summary>False for models that ignore an initial prompt (Cohere): no point sending the Korean hint.</summary>
-    public bool AcceptsPrompt(string language) => !LocalEngineCatalog.Stt(LocalEngineCatalog.Profile(Settings.SttModel).ModelFor(language)).IsCohere;
+    public bool AcceptsPrompt(string language) => LocalEngineCatalog.Stt(LocalEngineCatalog.Profile(Settings.SttModel).ModelFor(language)).AcceptsPrompt;
 
     /// <summary>True when the Korean model (Cohere / turbo) actually runs on the GPU.</summary>
     public bool SttOnGpu => _whispers.Values.Any(w => w.Gpu && !w.Process.HasExited);
@@ -60,7 +69,8 @@ public sealed class LocalEngineHost : IAsyncDisposable
         public required int Port, Ctx;
         public required SttModelInfo Model;
         public bool Gpu;
-        public string ReadyUrl => $"http://127.0.0.1:{Port}/" + (Model.IsCohere ? "health" : "");
+        public string ReadyUrl => $"http://127.0.0.1:{Port}/" + (Model.Engine == "whisper" ? "" : "health");
+        public string InferencePath => Model.IsLlama ? "v1/audio/transcriptions" : "inference";
         public readonly SemaphoreSlim Lock = new(1, 1); // one request at a time; FIFO across sessions
     }
     string? _signature;
@@ -77,10 +87,11 @@ public sealed class LocalEngineHost : IAsyncDisposable
             // Device per model as actually running (after a GPU→CPU fallback it says so).
             string Dev(string model)
             {
-                if (_whispers.TryGetValue(model, out var w) && !w.Process.HasExited) return w.Gpu ? "GPU" : _vulkanFailed && Settings.SttGpu && model != "small" ? "CPU · GPU 실패" : "CPU";
-                return Settings.SttGpu && model != "small" && LocalEngineCatalog.GpuAvailableFor(LocalEngineCatalog.Stt(model)) ? "GPU" : "CPU";
+                bool wantsGpu = LocalEngineCatalog.WantsGpu(LocalEngineCatalog.Stt(model), Settings);
+                if (_whispers.TryGetValue(model, out var w) && !w.Process.HasExited) return w.Gpu ? "GPU" : _vulkanFailed && wantsGpu ? "CPU · GPU 실패" : "CPU";
+                return wantsGpu ? "GPU" : "CPU";
             }
-            string Name(string model) => model == "cohere-2b" ? "Cohere 2B" : model;
+            string Name(string model) => model switch { "cohere-2b" => "Cohere 2B", "cohere-nano" => "Cohere Nano", _ => model };
             string stt = p.KoModel == p.EnModel
                 ? $"한국어·영어 {Name(p.KoModel)} ({Dev(p.KoModel)})"
                 : $"한국어 {Name(p.KoModel)} ({Dev(p.KoModel)}) · 영어 {Name(p.EnModel)} ({Dev(p.EnModel)})";
@@ -112,8 +123,8 @@ public sealed class LocalEngineHost : IAsyncDisposable
                 int ctx = Math.Clamp(Math.Max(stt.MinAudioCtx, maxChunkMs / 20 + 64), 1, 1500);
                 if (_whispers.TryGetValue(id, out var cur) && !cur.Process.HasExited && cur.Ctx >= ctx) continue;
                 KillWhisper(id);
-                // small stays on the CPU: at 0.5 s it gains nothing from this iGPU, and it keeps the GPU free for the Korean model.
-                bool gpu = s.SttGpu && id != "small" && LocalEngineCatalog.GpuAvailableFor(stt) && !_vulkanFailed;
+                // small / Nano stay on the CPU: they gain nothing from this iGPU, and it keeps the GPU free for the Korean model.
+                bool gpu = LocalEngineCatalog.WantsGpu(stt, s) && !_vulkanFailed;
                 _whispers[id] = StartWhisper(stt, ctx, s.Threads, gpu);
             }
             if (restartAll || _llama is not { HasExited: false })
@@ -189,9 +200,10 @@ public sealed class LocalEngineHost : IAsyncDisposable
             // Plain json: verbose_json computes token timestamps and costs ~0.4 s per chunk on this class of CPU.
             form.Add(new StringContent("json"), "response_format");
             form.Add(new StringContent("0"), "temperature");
-            if (!string.IsNullOrWhiteSpace(prompt) && !w.Model.IsCohere) form.Add(new StringContent(prompt), "prompt");
+            if (!string.IsNullOrWhiteSpace(prompt) && w.Model.AcceptsPrompt) form.Add(new StringContent(prompt), "prompt");
+            if (w.Model.IsLlama) form.Add(new StringContent(w.Model.Id), "model");
             HttpResponseMessage res;
-            try { res = await Http.PostAsync($"http://127.0.0.1:{w.Port}/inference", form, ct); }
+            try { res = await Http.PostAsync($"http://127.0.0.1:{w.Port}/{w.InferencePath}", form, ct); }
             catch (HttpRequestException) when (w.Gpu && w.Process.HasExited)
             {
                 // The GPU engine died mid-run (driver reset, out of video memory): restart on the CPU next time.
@@ -206,7 +218,8 @@ public sealed class LocalEngineHost : IAsyncDisposable
             var raw = (o.Str("text") ?? "").Trim();
             var text = CollapseRepeats(raw);
             // EN↔KO only: in auto mode the script tells us the language (Hangul → ko, anything else → en).
-            var code = language is "ko" or "en" ? language : IsMostlyHangul(text) ? "ko" : "en";
+            // Cohere models write Korean speech in Hangul even when asked for English: then it is Korean.
+            var code = language == "ko" ? "ko" : IsMostlyHangul(text) ? "ko" : "en";
             return new SttResult(text, code, (int)sw.ElapsedMilliseconds, 0, modelId, w.Gpu ? "gpu" : "cpu", raw);
         }
         finally { w.Lock.Release(); }

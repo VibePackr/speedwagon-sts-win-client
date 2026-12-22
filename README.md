@@ -30,7 +30,7 @@ The `.sha256` file next to the zip lets you check the download (`Get-FileHash <z
 - The exe is not code-signed yet, so Windows SmartScreen may warn on first run: **More info → Run anyway**.
 
 ### Quick start
-1. Run the app. On first run **로컬 엔진…** (Local engine…) opens: select **필요한 항목 다운로드** (Download required items), about 3.4 GB, once.
+1. Run the app. On first run **로컬 엔진…** (Local engine…) opens: select **필요한 항목 다운로드** (Download required items), about 3.7 GB, once.
 2. Check the two tabs that are set up for you — **나 → 상대방** (my microphone → the meeting) and **상대방 → 나** (the meeting → my speakers) —
    and the devices in each (see [Default setup](#default-setup-created-on-first-run)).
 3. Select **▶ 모두 시작** (Start all). The **전체 대화** (Conversation) tab shows both directions as they are interpreted.
@@ -45,10 +45,10 @@ The `.sha256` file next to the zip lets you check the download (`Get-FileHash <z
 | Disk | 4 GB free | 4 GB free on an SSD (models load faster) |
 
 - **What it uses** (measured with all engines loaded while interpreting): Korean recognition (Cohere 2B) 1.6 GB,
-  translation (Hy-MT3) 2.0 GB, English recognition (whisper small) 0.4 GB, the app with speech synthesis 0.4 GB — **about 4.3 GB** in total,
-  on top of Windows and the meeting app. Download: about 3.4 GB.
+  translation (Hy-MT3) 2.0 GB, English recognition (Cohere Nano) 0.55 GB, the app with speech synthesis 0.4 GB — **about 4.5 GB** in total,
+  on top of Windows and the meeting app. Download: about 3.7 GB.
 - **Measured PC:** Ryzen 5 7430U (6 cores, Radeon integrated GPU), 16 GB. Per chunk: Korean recognition 0.5 s on the GPU (0.8 s on the CPU),
-  English 0.45 s; translation about 1 s per sentence; speech 0.3 s.
+  English 0.23 s; translation about 1 s per sentence; speech 0.3 s.
 - **Below the recommendation** it still works but lags more when people talk without pauses; speech speeds up (up to 2×) to catch up.
   If the CPU has few cores, close other heavy apps, or use server mode.
 - Other GPUs than the Radeon integrated GPU were not tested; if the GPU fails, the app switches to the CPU by itself.
@@ -62,11 +62,11 @@ Switch with **엔진** (Engine) at the top. Local mode does all processing on th
 
 | Stage | Local engine | Server (speedwagon-sts) |
 | --- | --- | --- |
-| Speech recognition | Korean: **Cohere Transcribe 2** (2B, Q5_K) on CrispASR v0.8.61 (GPU Vulkan, CPU fallback); English: whisper.cpp b5907 (BLAS) `small-q5_1` | whisper large-v3-turbo q8_0 |
+| Speech recognition | Korean: **Cohere Transcribe 2** (2B, Q5_K) on CrispASR v0.8.61 (GPU Vulkan, CPU fallback); English: **Cohere Transcribe 2 Nano** (0.45B, Q8_0) on llama.cpp b13589 (CPU) | whisper large-v3-turbo q8_0 |
 | Translation | llama.cpp b13589 (CPU) + **Hy-MT3 1.8B Q4_K_M** (streaming) | Hy-MT3 1.8B 1.25-bit |
 | Speech synthesis | **Supertonic 2** (ONNX, in-process; optional: Supertonic 3) | edge-tts (online) |
 
-On first run, **로컬 엔진…** (Local engine…) downloads the required files (about 3.4 GB) to
+On first run, **로컬 엔진…** (Local engine…) downloads the required files (about 3.7 GB) to
 `%LOCALAPPDATA%\SpeedwagonSts\engines` and `models`. Engine processes listen only on 127.0.0.1 (random ports) and
 exit together with the app, including when it crashes.
 
@@ -81,7 +81,7 @@ Measured on a Ryzen 5 7430U (6 cores, no discrete GPU), for an utterance of abou
 - **Speech recognition profile** (chosen in 로컬 엔진…):
   | Profile | Per Korean chunk | Per English chunk | Notes |
   | --- | --- | --- | --- |
-  | Korean Cohere 2B / English small (default) | ~0.5 s (GPU), ~0.8 s (CPU) | ~0.45 s | Most accurate for Korean (see below) |
+  | Korean Cohere 2B / English Cohere Nano (default) | ~0.5 s (GPU), ~0.8 s (CPU) | ~0.23 s | Most accurate for both (see below) |
   | Korean turbo q8_0 / English small | ~3.4 s (~1.5 s GPU) | ~0.45 s | Korean 6/6 correct (GitHub, Kubernetes, pull request, 59,800원) |
   | turbo q8_0 for both | ~3.4 s | ~3.1 s | Little gain for English (Kubernetes and the like) |
   | small for both | ~0.46 s | ~0.45 s | 2 of 6 Korean sentences misrecognized ("기탑의 플리 퀘스트") |
@@ -90,7 +90,15 @@ Measured on a Ryzen 5 7430U (6 cores, no discrete GPU), for an utterance of abou
   60 Zeroth news sentences: character error rate 3.41% vs 4.76% (sentences without digits; Cohere writes numbers as words, "열 시").
   Per chunk 0.52 s on the Radeon iGPU and 0.78 s on the CPU, against 1.55 s for turbo on the iGPU. It runs in CrispASR (`crispasr --server`, official Windows build),
   so no local build is needed for the GPU: only the graphics driver's `vulkan-1.dll`. If the GPU build fails to start or stops, the CPU build takes over.
-  It ignores prompts, so the Korean recognition hint is applied as a spelling correction instead (below). The 0.45B Nano model was faster (0.19 s) but less accurate (4.36%).
+  It ignores prompts, so the Korean recognition hint is applied as a spelling correction instead (below). For Korean, the 0.45B Nano model was faster (0.19 s) but less accurate (4.36%).
+- **Cohere Transcribe 2 Nano for English (default):** 571 English chunks of a recorded meeting, with Cohere 2B as the reference:
+  word error rate **15.0%** against 33.7% for Whisper small; per chunk **0.23 s** (median) against 0.44 s, and at worst 0.5 s against 6.3 s
+  (small sometimes loops). Examples: "stealing you that" → "telling you that", "Upstich" → "Upstage", "posting now left side" → "posting on our website".
+  It runs in llama.cpp's `llama-server` (the translation engine's own binary, with the model's audio encoder file) on the CPU:
+  the Radeon iGPU was slower (0.29 s) and is kept for Korean.
+  - Nano writes Korean speech in Hangul even in an English direction (small said "(speaking in foreign language)" or made up English).
+    Such a chunk is shown as said and marked **한국어 발화 — 통역 생략** (Korean speech, not interpreted): the listener understands it already.
+  - Hesitations it writes verbatim ("uh", "um") are removed before translation.
 - turbo hallucinates repeated sentences below audio_ctx 448 (320 and 384 tested), and q5_0 repeats even at 448, so q8_0 at 448 is used. Repeated sentences are collapsed to one in the client.
 - On this PC (6-core laptop CPU), turbo is more than 3× slower than the server (~1 s per chunk). Speaking Korean continuously makes it share the CPU with translation and synthesis, and a backlog builds up (6 back-to-back sentences: first speech 5.4 s → 11 s). It suits conversations with pauses between sentences. If latency matters more, choose "small for both".
 - **GPU acceleration for turbo (Vulkan):** whisper.cpp does not ship a Vulkan build for Windows, so build it with `tools\build-whisper-vulkan.cmd`
@@ -317,6 +325,7 @@ Components used, and their licenses (not included in this repository):
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT | NuGet |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | Downloaded when the local engine is installed |
 | Whisper models (small, large-v3-turbo) | MIT | Downloaded when the local engine is installed |
+| [Cohere Transcribe 2 Nano GGUF](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF) (Cohere) | Apache-2.0 | Downloaded when the local engine is installed |
 | [CrispASR](https://github.com/CrispStrobe/CrispASR) | MIT | Downloaded when the local engine is installed |
 | [NaCl.Net](https://github.com/somdoron/NaCl.net) | MPL-2.0 | NuGet (opens the sign-in token sealed by Cloudflare) |
 | [Cohere Transcribe 2 GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) (Cohere) | Apache-2.0 | Downloaded when the local engine is installed |

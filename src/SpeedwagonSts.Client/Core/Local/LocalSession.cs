@@ -162,6 +162,13 @@ public sealed class LocalSession : IStsSession
         if (fixes.Count > 0) tr["term_fixes"] = new JsonArray(fixes.Select(f => (JsonNode)$"{f.From} → {f.To}").ToArray());
         Emit(tr);
         if (text.Length == 0) return false; // spec: empty transcript → no translation / audio for this chunk
+        if (requested is "ko" or "en" && stt.Language != requested)
+        {
+            // The speaker switched to the listener's language (Korean in an English → Korean direction): it needs no
+            // interpreting. Show it, don't translate or speak it.
+            var same = Ev("same_language"); same["language"] = stt.Language; Emit(same);
+            return false;
+        }
         bool speak = cfg.TtsPlayback != TtsPlayback.Off; // subtitles-only: don't spend CPU on synthesis
 
         ctx.SttMs = stt.LatencyMs;
@@ -381,6 +388,26 @@ public sealed class LocalSession : IStsSession
         return true;
     }
 
+    static readonly System.Text.RegularExpressions.Regex EnglishFiller = new(
+        @"(?<![\p{L}'])(?:uh|um|uhm|erm|hmm|mm)(?![\p{L}'])[,.]?\s*", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>
+    /// Hesitation sounds inside English speech ("Uh, bench, of course, uh." → "bench, of course."). Cohere writes them
+    /// verbatim; they carry nothing to translate and make the translation stumble.
+    /// </summary>
+    internal static string StripEnglishFillers(string text)
+    {
+        var t = EnglishFiller.Replace(text, "");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @"\s+([,.?!])", "$1");
+        t = System.Text.RegularExpressions.Regex.Replace(t, @",\s*([.?!])|,\s*$", m => m.Groups[1].Success ? m.Groups[1].Value : "");
+        t = t.Trim().TrimStart(',', ' ').Trim();
+        if (t.Length > 0 && char.IsLower(t[0]) && char.IsUpper(text.TrimStart()[0])) t = char.ToUpperInvariant(t[0]) + t[1..];
+        // Keep the sentence end the filler took with it ("of course, uh." → "of course.").
+        var end = text.TrimEnd()[^1];
+        if (t.Length > 0 && end is '.' or '?' or '!' && !".?!".Contains(t[^1])) t += end;
+        return t;
+    }
+
     static readonly string[] AlwaysHallucinations =
     {
         "시청해주셔서감사합니다", "구독과좋아요부탁드립니다", "구독좋아요", "다음영상에서만나요", "mbc뉴스", "mbc뉴스이덕영입니다",
@@ -418,6 +445,7 @@ public sealed class LocalSession : IStsSession
         var text = SoundTags.Replace(stt.Text.Replace("\uFFFD", ""), " ");
         text = System.Text.RegularExpressions.Regex.Replace(text, @"\s{2,}", " ").Trim().TrimStart('-', ' ').Trim();
         if (IsFillerOnly(text)) return ""; // "아", "어...", "음", "하하하": nothing to interpret
+        if (stt.Language == "en") text = StripEnglishFillers(text);
         if (stt.NoSpeechProb > 0.8) return "";
         var norm = new string(text.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant();
         if (norm.Length == 0) return "";

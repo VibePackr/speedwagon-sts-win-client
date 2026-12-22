@@ -2,10 +2,18 @@ using System.IO.Compression;
 
 namespace SpeedwagonSts.Client.Core.Local;
 
-/// <summary>A speech recognition model. Engine "whisper" runs in whisper-server, "cohere" in crispasr --server.</summary>
-public sealed record SttModelInfo(string Id, string File, int MinAudioCtx, long ApproxBytes, string Engine = "whisper", string? Url = null)
+/// <summary>
+/// A speech recognition model. Engine "whisper" runs in whisper-server, "cohere" in crispasr --server,
+/// "llama" in llama-server (an encoder-decoder audio model: <see cref="Mmproj"/> is its audio encoder file).
+/// </summary>
+public sealed record SttModelInfo(string Id, string File, int MinAudioCtx, long ApproxBytes, string Engine = "whisper", string? Url = null,
+    string? Mmproj = null, string? MmprojUrl = null, long MmprojBytes = 0)
 {
     public bool IsCohere => Engine == "cohere";
+    public bool IsLlama => Engine == "llama";
+    /// <summary>Whisper takes an initial prompt (the term hint); Cohere models ignore one.</summary>
+    public bool AcceptsPrompt => Engine == "whisper";
+    public string Folder => Engine switch { "cohere" => "cohere", "llama" => Id, _ => "whisper" };
 }
 
 /// <summary>Which STT model handles each spoken language (auto = language not fixed for the direction).</summary>
@@ -37,6 +45,7 @@ public static class LocalEngineCatalog
     /// <summary>CrispASR: ggml runtime for Cohere Transcribe 2 (Apache-2.0 model, MIT runtime).</summary>
     public const string CrispAsrBuild = "v0.8.61";
     const string CohereRevision = "22225efed010d41d55c7b6e188111088fab07be4";
+    const string CohereNanoRevision = "b136349f147af4160b079e667e00601eda37a4a8";
 
     public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpeedwagonSts");
     public static string EnginesDir => Path.Combine(Root, "engines");
@@ -67,11 +76,20 @@ public static class LocalEngineCatalog
         // 0.52 s per chunk on the iGPU (Vulkan), 0.78 s on the CPU, turbo 1.55 s on the iGPU. Ignores prompts.
         new("cohere-2b", "cohere-transcribe-2-q5_k.gguf", 0, 1_517_371_360, "cohere",
             $"https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/{CohereRevision}/cohere-transcribe-2-q5_k.gguf"),
+        // Cohere Transcribe 2 Nano (450M) Q8_0 on llama-server (the MT engine's binary), CPU. On 571 English chunks of a recorded
+        // meeting, against Cohere 2B: WER 15.0% vs Whisper small 33.7%; 230 ms per chunk (p50) vs 439 ms, worst 0.5 s vs 6.3 s
+        // (small loops). The iGPU was slower (285 ms) and is busy with the Korean model. Writes Korean speech in Hangul
+        // (small said "(speaking in foreign language)" or made up English) and fillers ("uh") verbatim.
+        new("cohere-nano", "cohere-transcribe-2.0-nano-Q8_0.gguf", 0, 89_564_544, "llama",
+            $"https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/{CohereNanoRevision}/cohere-transcribe-2.0-nano-Q8_0.gguf",
+            "mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf",
+            $"https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF/resolve/{CohereNanoRevision}/mmproj-cohere-transcribe-2.0-nano-Q8_0.gguf",
+            383_457_888),
     };
 
     public static readonly SttProfile[] SttProfiles =
     {
-        new("ko-cohere", "한국어는 Cohere Transcribe 2 (2B), 영어는 Whisper small (권장)", "cohere-2b", "small", "cohere-2b"),
+        new("ko-cohere", "한국어는 Cohere Transcribe 2 (2B), 영어는 Cohere Nano (권장)", "cohere-2b", "cohere-nano", "cohere-2b"),
         new("ko-turbo", "한국어는 Whisper large-v3-turbo q8_0, 영어는 small", "turbo-q8_0", "small", "turbo-q8_0"),
         new("turbo", "모두 large-v3-turbo q8_0 (가장 정확 · 영어도 청크당 약 3초)", "turbo-q8_0", "turbo-q8_0", "turbo-q8_0"),
         new("small", "모두 Whisper small (가장 빠름 · 청크당 약 0.5초, 한국어 용어 오인식 많음)", "small", "small", "small"),
@@ -87,7 +105,10 @@ public static class LocalEngineCatalog
 
     public static SttModelInfo Stt(string id) => SttModels.FirstOrDefault(m => m.Id == id) ?? SttModels[0];
     public static TtsModelInfo Tts(string id) => TtsModels.FirstOrDefault(m => m.Id == id) ?? TtsModels[0];
-    public static string SttModelPath(string id) => Path.Combine(ModelsDir, Stt(id).IsCohere ? "cohere" : "whisper", Stt(id).File);
+    public static string SttModelPath(string id) => Path.Combine(ModelsDir, Stt(id).Folder, Stt(id).File);
+    public static string? SttMmprojPath(string id) => Stt(id).Mmproj is { } f ? Path.Combine(ModelsDir, Stt(id).Folder, f) : null;
+    /// <summary>Whether this model runs on the GPU with these settings (small and Nano stay on the CPU: no gain on this class of GPU).</summary>
+    public static bool WantsGpu(SttModelInfo stt, LocalEngineSettings s) => s.SttGpu && stt.Id != "small" && !stt.IsLlama && GpuAvailableFor(stt);
     public static string TtsModelDir(string id) => Path.Combine(ModelsDir, Tts(id).Id);
 
     static readonly string[] TtsFiles =
@@ -114,6 +135,8 @@ public static class LocalEngineCatalog
             list.Insert(2, new($"STT 모델: {stt.File}",
                 stt.Url ?? $"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{stt.File}",
                 SttModelPath(stt.Id), stt.ApproxBytes));
+        foreach (var stt in models.Where(m => m.Mmproj != null))
+            list.Insert(2, new($"STT 모델: {stt.Mmproj}", stt.MmprojUrl!, SttMmprojPath(stt.Id)!, stt.MmprojBytes));
         if (models.Any(m => m.IsCohere))
         {
             // The CPU build is always installed: it is the fallback when the GPU cannot run the model.

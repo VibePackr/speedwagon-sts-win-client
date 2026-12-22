@@ -836,6 +836,11 @@ public sealed class PipelinePanel : UserControl
                 }
                 break;
             }
+            case "same_language" when ci != null:
+                // Local engine: the other side spoke the listener's language, so there is nothing to interpret.
+                _pending.Remove((_epoch, ci.Value));
+                SetCell(ci.Value, "status", m.Str("language") == "ko" ? "한국어 발화 — 통역 생략" : "영어 발화 — 통역 생략");
+                break;
             case "translation_delta" when ci != null:
             {
                 var row = Row(ci.Value);

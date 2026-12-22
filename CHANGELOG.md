@@ -5,6 +5,13 @@ A release is built by pushing a tag `vX.Y.Z`; its notes are the matching section
 
 ## [Unreleased]
 
+### Changed
+- English speech recognition: **Cohere Transcribe 2 Nano** (Q8_0, on llama.cpp, CPU) instead of Whisper small.
+  On 571 English chunks of a recorded meeting: word error rate 15.0% vs 33.7%, 0.23 s vs 0.44 s per chunk (median), worst 0.5 s vs 6.3 s.
+  The local engine downloads the new model (about 470 MB) once.
+- Korean speech in an English direction is shown as said and marked **한국어 발화 — 통역 생략** instead of being dropped or mistranslated.
+- Hesitations ("uh", "um") are removed from English before translation.
+
 ## [0.1.0] - 2026-12-22
 
 First release.

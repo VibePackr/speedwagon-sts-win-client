@@ -134,7 +134,7 @@ public sealed class LocalEngineForm : Form
     {
         var id = (_stt.SelectedItem as ComboItem)?.Value as string ?? _settings.SttModel;
         var korean = LocalEngineCatalog.Stt(LocalEngineCatalog.Profile(id).KoModel);
-        _gpu.Enabled = korean.Id != "small" && LocalEngineCatalog.GpuAvailableFor(korean);
+        _gpu.Enabled = korean.Id != "small" && !korean.IsLlama && LocalEngineCatalog.GpuAvailableFor(korean);
         _gpu.Checked = _gpu.Enabled && _settings.SttGpu;
         _gpu.Text = "한국어 음성 인식을 GPU(Vulkan)로 실행 — CPU는 번역·합성에 사용" + (_gpu.Enabled || korean.Id == "small" ? ""
             : korean.IsCohere ? " (Vulkan 드라이버 없음)" : " (Vulkan 빌드 없음: tools\\build-whisper-vulkan.cmd)");

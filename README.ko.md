@@ -26,7 +26,7 @@ zip 옆의 `.sha256` 파일로 내려받은 파일을 확인할 수 있습니다
 - exe에 아직 코드 서명이 없어 처음 실행할 때 Windows SmartScreen 경고가 나올 수 있습니다: **추가 정보 → 실행**.
 
 ### 빠른 시작
-1. 프로그램을 실행합니다. 처음에는 **로컬 엔진…** 창이 열립니다: **필요한 항목 다운로드**(약 3.4 GB, 한 번만)를 누르세요.
+1. 프로그램을 실행합니다. 처음에는 **로컬 엔진…** 창이 열립니다: **필요한 항목 다운로드**(약 3.7 GB, 한 번만)를 누르세요.
 2. 미리 만들어진 두 탭 — **나 → 상대방**(내 마이크 → 회의), **상대방 → 나**(회의 소리 → 내 스피커) — 의 장치를 확인합니다
    ([기본 구성](#기본-구성-첫-실행-시-자동-생성) 참고).
 3. **▶ 모두 시작**을 누르면 **전체 대화** 탭에 두 방향의 통역이 실시간으로 표시됩니다.
@@ -40,9 +40,9 @@ zip 옆의 `.sha256` 파일로 내려받은 파일을 확인할 수 있습니다
 | GPU | — (모두 CPU로 처리) | Vulkan 드라이버가 있는 GPU, 내장 GPU도 가능 (한국어 인식을 GPU에서 처리) |
 | 디스크 | 여유 4 GB | SSD에 여유 4 GB (모델 로딩이 빠름) |
 
-- **사용량** (모든 엔진을 켜고 통역 중 측정): 한국어 인식(Cohere 2B) 1.6 GB, 번역(Hy-MT3) 2.0 GB, 영어 인식(whisper small) 0.4 GB,
-  앱(음성 합성 포함) 0.4 GB — **합계 약 4.3 GB**이며, 여기에 Windows와 회의 앱이 더해집니다. 내려받는 용량은 약 3.4 GB입니다.
-- **측정 PC:** Ryzen 5 7430U(6코어, Radeon 내장 GPU), 16 GB. 청크당 한국어 인식 GPU 0.5초(CPU 0.8초), 영어 0.45초,
+- **사용량** (모든 엔진을 켜고 통역 중 측정): 한국어 인식(Cohere 2B) 1.6 GB, 번역(Hy-MT3) 2.0 GB, 영어 인식(Cohere Nano) 0.55 GB,
+  앱(음성 합성 포함) 0.4 GB — **합계 약 4.5 GB**이며, 여기에 Windows와 회의 앱이 더해집니다. 내려받는 용량은 약 3.7 GB입니다.
+- **측정 PC:** Ryzen 5 7430U(6코어, Radeon 내장 GPU), 16 GB. 청크당 한국어 인식 GPU 0.5초(CPU 0.8초), 영어 0.23초,
   번역은 문장당 약 1초, 음성 합성 0.3초입니다.
 - **권장 사양보다 낮으면** 동작은 하지만 쉬지 않고 말할 때 지연이 더 쌓입니다(밀리면 통역 음성을 최대 2배까지 빠르게 재생).
   코어가 적으면 다른 무거운 프로그램을 닫거나 서버 모드를 쓰세요.
@@ -57,11 +57,11 @@ zip 옆의 `.sha256` 파일로 내려받은 파일을 확인할 수 있습니다
 
 | 단계 | 로컬 엔진 | 서버 (speedwagon-sts) |
 | --- | --- | --- |
-| 음성 인식 | 한국어: **Cohere Transcribe 2** (2B, Q5_K) · CrispASR v0.8.61 (GPU Vulkan, 실패 시 CPU), 영어: whisper.cpp b5907 (BLAS) `small-q5_1` | whisper large-v3-turbo q8_0 |
+| 음성 인식 | 한국어: **Cohere Transcribe 2** (2B, Q5_K) · CrispASR v0.8.61 (GPU Vulkan, 실패 시 CPU), 영어: **Cohere Transcribe 2 Nano** (0.45B, Q8_0) · llama.cpp b13589 (CPU) | whisper large-v3-turbo q8_0 |
 | 번역 | llama.cpp b13589 (CPU) + **Hy-MT3 1.8B Q4_K_M** (스트리밍) | Hy-MT3 1.8B 1.25bit |
 | 음성 합성 | **Supertonic 2** (ONNX, 앱 내부; 선택: Supertonic 3) | edge-tts (온라인) |
 
-처음 실행 시 **로컬 엔진…** 에서 필요한 파일(약 3.4 GB)을 내려받습니다. 저장 위치: `%LOCALAPPDATA%\SpeedwagonSts\engines`, `models`.
+처음 실행 시 **로컬 엔진…** 에서 필요한 파일(약 3.7 GB)을 내려받습니다. 저장 위치: `%LOCALAPPDATA%\SpeedwagonSts\engines`, `models`.
 엔진 프로세스는 127.0.0.1 임의 포트에서만 열리고, 앱이 종료되면(비정상 종료 포함) 함께 종료됩니다.
 
 Ryzen 5 7430U (6코어, 외장 GPU 없음) 측정, 약 4초 발화 기준:
@@ -75,7 +75,7 @@ Ryzen 5 7430U (6코어, 외장 GPU 없음) 측정, 약 4초 발화 기준:
 - **음성 인식 구성** (로컬 엔진… 에서 선택):
   | 구성 | 한국어 청크당 | 영어 청크당 | 비고 |
   | --- | --- | --- | --- |
-  | 한국어 Cohere 2B / 영어 small (기본) | 약 0.5초 (GPU), 약 0.8초 (CPU) | 약 0.45초 | 한국어 가장 정확 (아래 참고) |
+  | 한국어 Cohere 2B / 영어 Cohere Nano (기본) | 약 0.5초 (GPU), 약 0.8초 (CPU) | 약 0.23초 | 두 언어 모두 가장 정확 (아래 참고) |
   | 한국어 turbo q8_0 / 영어 small | 약 3.4초 (GPU 약 1.5초) | 약 0.45초 | 한국어 6/6 정확 (GitHub·Kubernetes·풀 리퀘스트·59,800원) |
   | 모두 turbo q8_0 | 약 3.4초 | 약 3.1초 | 영어 이득은 작음 (Kubernetes 정도) |
   | 모두 small | 약 0.46초 | 약 0.45초 | 한국어 6문장 중 2문장 오인식 ("기탑의 플리 퀘스트") |
@@ -84,7 +84,14 @@ Ryzen 5 7430U (6코어, 외장 GPU 없음) 측정, 약 4초 발화 기준:
   Zeroth 뉴스 60문장: 글자 오류율 3.41% (turbo 4.76%, 숫자 없는 문장 기준 — Cohere는 숫자를 "열 시"처럼 한글로 적음).
   청크당 Radeon 내장 GPU 0.52초, CPU 0.78초 (turbo GPU 1.55초). CrispASR(`crispasr --server`, 공식 Windows 빌드)로 실행하므로 GPU용 직접 빌드가 필요 없고
   그래픽 드라이버의 `vulkan-1.dll`만 있으면 됩니다. GPU 빌드가 시작하지 못하거나 중간에 멈추면 CPU 빌드로 넘어갑니다.
-  prompt를 쓰지 않는 모델이라 한국어 인식 힌트는 표기 보정으로 적용됩니다(아래). 0.45B Nano 모델은 더 빠르지만(0.19초) 덜 정확했습니다(4.36%).
+  prompt를 쓰지 않는 모델이라 한국어 인식 힌트는 표기 보정으로 적용됩니다(아래). 한국어에서는 0.45B Nano 모델이 더 빠르지만(0.19초) 덜 정확했습니다(4.36%).
+- **영어는 Cohere Transcribe 2 Nano (기본):** 실제 회의 영어 청크 571개, Cohere 2B 결과를 기준으로:
+  단어 오류율 **15.0%** (Whisper small 33.7%), 청크당 **0.23초**(중앙값, small 0.44초), 최악 0.5초(small 6.3초 — 가끔 반복 루프).
+  예: "stealing you that" → "telling you that", "Upstich" → "Upstage", "posting now left side" → "posting on our website".
+  번역 엔진과 같은 llama.cpp `llama-server`로(모델의 오디오 인코더 파일과 함께) CPU에서 돌립니다. Radeon 내장 GPU는 더 느렸고(0.29초) 한국어 인식에 씁니다.
+  - Nano는 영어 방향에서도 한국어 발화를 한글로 적습니다(small은 "(speaking in foreign language)"로 넘기거나 엉뚱한 영어를 지어냄).
+    이런 청크는 원문을 그대로 보여 주고 **한국어 발화 — 통역 생략**으로 표시합니다. 듣는 사람이 이미 알아듣기 때문입니다.
+  - 그대로 받아 적는 추임새("uh", "um")는 번역 전에 지웁니다.
 - turbo는 audio_ctx 448 미만에서 문장 반복 환각이 생기고(320·384 시험), q5_0은 448에서도 반복이 생겨 q8_0 / 448을 씁니다. 반복된 문장은 클라이언트에서 한 번만 남깁니다.
 - 이 PC(6코어 노트북 CPU)에서 turbo는 서버(청크당 약 1초)보다 3배 이상 느립니다. 한국어로 쉬지 않고 계속 말하면 번역·합성과 CPU를 나눠 쓰며 대기가 쌓여(연속 6문장 시험: 첫 음성까지 5.4초 → 11초), 문장 사이에 쉼이 있는 대화에 맞습니다. 지연이 더 중요하면 "모두 small"을 고르세요.
 - **turbo GPU 가속 (Vulkan):** whisper.cpp는 Windows용 Vulkan 빌드를 배포하지 않아 `tools\build-whisper-vulkan.cmd`로 직접 빌드합니다
@@ -309,6 +316,7 @@ Copyright © 2026 Catswords OSS, Namhyeon Go
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT | NuGet |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | 로컬 엔진 설치 시 내려받음 |
 | Whisper 모델 (small, large-v3-turbo) | MIT | 로컬 엔진 설치 시 내려받음 |
+| [Cohere Transcribe 2 Nano GGUF](https://huggingface.co/ggml-org/cohere-transcribe-2.0-nano-GGUF) (Cohere) | Apache-2.0 | 로컬 엔진 설치 시 내려받음 |
 | [CrispASR](https://github.com/CrispStrobe/CrispASR) | MIT | 로컬 엔진 설치 시 내려받음 |
 | [NaCl.Net](https://github.com/somdoron/NaCl.net) | MPL-2.0 | NuGet (Cloudflare가 봉인해 보낸 로그인 토큰 열기) |
 | [Cohere Transcribe 2 GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) (Cohere) | Apache-2.0 | 로컬 엔진 설치 시 내려받음 |
