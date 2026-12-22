@@ -8,6 +8,32 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
+  <!-- Build / file information (Explorer → Properties → Details) -->
+  <PropertyGroup>
+    <Product>Speedwagon STS Windows Client</Product>
+    <AssemblyTitle>Speedwagon STS - 실시간 영↔한 동시통역</AssemblyTitle>
+    <Description>Real-time English↔Korean speech-to-speech interpretation client for Windows (speedwagon-sts server or on-device whisper.cpp / Hy-MT / Supertonic), with VB-Audio Virtual Cable routing.</Description>
+    <Company>Catswords OSS</Company>
+    <Authors>Namhyeon Go</Authors>
+    <Copyright>Copyright © 2026 Catswords OSS, Namhyeon Go</Copyright>
+    <Version>0.1.0</Version>
+    <AssemblyVersion>0.1.0.0</AssemblyVersion>
+    <FileVersion>0.1.0.0</FileVersion>
+    <NeutralLanguage>ko-KR</NeutralLanguage>
+    <RepositoryUrl>https://github.com/gnh1201/speedwagon-sts-win-client</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/gnh1201/speedwagon-sts-win-client</PackageProjectUrl>
+  </PropertyGroup>
+
+  <!-- Append the git commit to the informational version: 0.1.0+99e5bad -->
+  <Target Name="SetSourceRevisionId" BeforeTargets="InitializeSourceControlInformation;GetAssemblyVersion" Condition="'$(SourceRevisionId)' == ''">
+    <Exec Command="git rev-parse --short HEAD" ConsoleToMSBuild="true" IgnoreExitCode="true" StandardOutputImportance="low" WorkingDirectory="$(MSBuildProjectDirectory)">
+      <Output TaskParameter="ConsoleOutput" PropertyName="SourceRevisionId" />
+    </Exec>
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" />
     <PackageReference Include="NAudio" Version="2.2.1" />
