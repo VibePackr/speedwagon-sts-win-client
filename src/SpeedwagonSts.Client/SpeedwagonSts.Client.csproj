@@ -19,7 +19,7 @@
     <Authors>Namhyeon Go</Authors>
     <Copyright>Copyright © 2026 Catswords OSS, Namhyeon Go</Copyright>
     <!-- Release builds pass -p:Version from the git tag (v0.2.0 → 0.2.0); assembly / file versions follow it. -->
-    <Version>0.1.2</Version>
+    <Version>0.2.0</Version>
     <!-- UI strings: Resources/Strings.resx (English, neutral) + Strings.ko.resx. Ship only the Korean satellite. -->
     <NeutralLanguage>en</NeutralLanguage>
     <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
