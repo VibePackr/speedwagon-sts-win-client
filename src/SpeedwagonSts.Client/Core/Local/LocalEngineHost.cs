@@ -228,8 +228,8 @@ public sealed class LocalEngineHost : IAsyncDisposable
     public (byte[] Wav, int DurationMs) Synthesize(string text, string lang, string voice, float? speed = null)
     {
         var tts = _tts ?? throw new InvalidOperationException("TTS 엔진이 로드되지 않았습니다.");
-        float total = speed ?? Settings.TtsSpeed;
-        float model = Math.Min(total, Math.Max(LocalEngineSettings.ModelSpeedLimit, Settings.TtsSpeed));
+        float total = speed ?? Settings.BaseSpeed(lang);
+        float model = Math.Min(total, LocalEngineSettings.ModelSpeedLimit);
         var samples = tts.Synthesize(text, lang, voice, Settings.TtsSteps, model);
         if (total > model + 0.01f) samples = TimeStretch.Speedup(samples, tts.SampleRate, total / model);
         return (SupertonicTts.ToWav(samples, tts.SampleRate), samples.Length * 1000 / tts.SampleRate);

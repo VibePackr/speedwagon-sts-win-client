@@ -112,7 +112,15 @@ public sealed class LocalEngineSettings
     public string TtsModel { get; set; } = "supertonic-2";
     /// <summary>Flow-matching steps for Supertonic (quality vs speed); 5 is near-default quality.</summary>
     public int TtsSteps { get; set; } = 5;
+    /// <summary>Normal (unhurried) speaking rate of Korean speech.</summary>
     public float TtsSpeed { get; set; } = 1.05f;
+    /// <summary>
+    /// Normal speaking rate of English speech. Supertonic English runs ~154 wpm at 1.05×, brisk for
+    /// listeners following an interpretation; 0.9× ≈ 132 wpm.
+    /// </summary>
+    public float TtsSpeedEn { get; set; } = 0.9f;
+
+    public float BaseSpeed(string lang) => Math.Clamp(lang == "en" ? TtsSpeedEn : TtsSpeed, 0.7f, 1.3f);
     /// <summary>Fastest speaking rate allowed when playback falls behind (1.0–2.0).</summary>
     public float TtsMaxSpeed { get; set; } = 2.0f;
     /// <summary>

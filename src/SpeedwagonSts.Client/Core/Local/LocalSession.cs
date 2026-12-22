@@ -174,18 +174,21 @@ public sealed class LocalSession : IStsSession
     }
 
     /// <summary>
-    /// Speaking rate for the next clause: the configured base rate while playback keeps up, rising
-    /// by 0.2× per second of audio still waiting to be heard (beyond 0.3 s), capped at TtsMaxSpeed (default 2.0×,
-    /// reached at ~5 s backlog). Above 1.3× the extra rate comes from time-stretch (see ModelSpeedLimit).
-    /// Supertonic changes the predicted duration, so pitch and timbre stay natural.
+    /// Speaking rate for the next clause: the language's normal rate while playback keeps up.
+    /// The backlog always holds the rest of the clause playing now (a sentence is spoken clause by
+    /// clause), so up to <see cref="CalmBacklogMs"/> counts as keeping up; beyond it the rate rises
+    /// 0.25× per second, capped at TtsMaxSpeed (default 2.0×). Above 1.3× the extra rate comes from
+    /// time-stretch (see ModelSpeedLimit). Supertonic changes the predicted duration, so pitch stays natural.
     /// </summary>
-    float SpeedFor(int backlogMs)
+    float SpeedFor(int backlogMs, string lang)
     {
-        float baseSpeed = Math.Clamp(_host.Settings.TtsSpeed, 0.8f, 1.5f);
+        float baseSpeed = _host.Settings.BaseSpeed(lang);
         float max = Math.Clamp(_host.Settings.TtsMaxSpeed, baseSpeed, 2.0f);
-        float boost = Math.Max(0, backlogMs - 300) / 1000f * 0.2f;
+        float boost = Math.Max(0, backlogMs - CalmBacklogMs) / 1000f * 0.25f;
         return Math.Clamp(baseSpeed + boost, baseSpeed, max);
     }
+
+    const int CalmBacklogMs = 2500;
 
     async Task TtsLoopAsync()
     {
@@ -231,7 +234,7 @@ public sealed class LocalSession : IStsSession
         }
         int backlog = 0;
         try { backlog = PlaybackBacklogMs?.Invoke() ?? 0; } catch { }
-        float speed = SpeedFor(backlog);
+        float speed = SpeedFor(backlog, ctx.Tgt);
         ctx.MaxSpeed = Math.Max(ctx.MaxSpeed, speed);
 
         var sw = Stopwatch.StartNew();

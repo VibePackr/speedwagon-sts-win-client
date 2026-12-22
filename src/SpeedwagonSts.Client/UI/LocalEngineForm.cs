@@ -9,6 +9,8 @@ public sealed class LocalEngineForm : Form
     readonly ComboBox _stt = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 430 };
     readonly ComboBox _tts = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 430 };
     readonly NumericUpDown _steps = new() { Minimum = 2, Maximum = 12, Width = 70 };
+    readonly NumericUpDown _speedEn = new() { Minimum = 0.7m, Maximum = 1.3m, DecimalPlaces = 2, Increment = 0.05m, Width = 70 };
+    readonly NumericUpDown _speedKo = new() { Minimum = 0.7m, Maximum = 1.3m, DecimalPlaces = 2, Increment = 0.05m, Width = 70 };
     readonly NumericUpDown _maxSpeed = new() { Minimum = 1.0m, Maximum = 2.0m, DecimalPlaces = 1, Increment = 0.1m, Width = 70 };
     readonly NumericUpDown _threads = new() { Minimum = 1, Maximum = Environment.ProcessorCount, Width = 70 };
     readonly CheckBox _gpu = new() { AutoSize = true, Text = "large-v3-turbo 음성 인식을 GPU(Vulkan)로 실행 — CPU는 번역·합성에 사용" };
@@ -34,6 +36,8 @@ public sealed class LocalEngineForm : Form
         SelectValue(_tts, settings.TtsModel);
         _steps.Value = Math.Clamp(settings.TtsSteps, 2, 12);
         _maxSpeed.Value = Math.Clamp((decimal)Math.Round(settings.TtsMaxSpeed, 1), 1.0m, 2.0m);
+        _speedEn.Value = Math.Clamp((decimal)Math.Round(settings.TtsSpeedEn, 2), 0.7m, 1.3m);
+        _speedKo.Value = Math.Clamp((decimal)Math.Round(settings.TtsSpeed, 2), 0.7m, 1.3m);
         _threads.Value = Math.Clamp(settings.Threads, 1, Environment.ProcessorCount);
         _gpu.Enabled = LocalEngineCatalog.VulkanSttAvailable;
         _gpu.Checked = settings.SttGpu && _gpu.Enabled;
@@ -63,6 +67,8 @@ public sealed class LocalEngineForm : Form
         Row("음성 인식", _stt);
         Row("음성 합성", _tts);
         Row("합성 단계", _steps);
+        Row("평소 말 빠르기 · 영어 ×", _speedEn);
+        Row("평소 말 빠르기 · 한국어 ×", _speedKo);
         Row("밀릴 때 최대 말 빠르기 ×", _maxSpeed);
         Row("CPU 스레드", _threads);
         Row("GPU 가속", _gpu);
@@ -87,6 +93,8 @@ public sealed class LocalEngineForm : Form
         _tts.SelectedIndexChanged += (_, _) => { Read(); RefreshList(); };
         _steps.ValueChanged += (_, _) => Read();
         _maxSpeed.ValueChanged += (_, _) => Read();
+        _speedEn.ValueChanged += (_, _) => Read();
+        _speedKo.ValueChanged += (_, _) => Read();
         _threads.ValueChanged += (_, _) => Read();
         _gpu.CheckedChanged += (_, _) => Read();
         _install.Click += async (_, _) => await InstallAsync();
@@ -105,6 +113,8 @@ public sealed class LocalEngineForm : Form
         _settings.TtsModel = (_tts.SelectedItem as ComboItem)?.Value as string ?? "supertonic-2";
         _settings.TtsSteps = (int)_steps.Value;
         _settings.TtsMaxSpeed = (float)_maxSpeed.Value;
+        _settings.TtsSpeedEn = (float)_speedEn.Value;
+        _settings.TtsSpeed = (float)_speedKo.Value;
         _settings.Threads = (int)_threads.Value;
         _settings.SttGpu = _gpu.Checked;
     }
