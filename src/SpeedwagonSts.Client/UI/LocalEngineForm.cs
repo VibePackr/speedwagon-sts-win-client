@@ -8,13 +8,13 @@ public sealed class LocalEngineForm : Form
     readonly LocalEngineSettings _settings;
     readonly ComboBox _stt = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 430 };
     readonly ComboBox _tts = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 430 };
-    readonly TextBox _hintKo = new() { Width = 300, PlaceholderText = "예: 캐치워즈 리서치, 고남현, Whisper" };
+    readonly TextBox _hintKo = new() { Width = 300, PlaceholderText = "예: 캐츠워즈리서치, 고남현, Whisper" };
     readonly NumericUpDown _steps = new() { Minimum = 2, Maximum = 12, Width = 70 };
     readonly NumericUpDown _speedEn = new() { Minimum = 0.7m, Maximum = 1.3m, DecimalPlaces = 2, Increment = 0.05m, Width = 70 };
     readonly NumericUpDown _speedKo = new() { Minimum = 0.7m, Maximum = 1.3m, DecimalPlaces = 2, Increment = 0.05m, Width = 70 };
     readonly NumericUpDown _maxSpeed = new() { Minimum = 1.0m, Maximum = 2.0m, DecimalPlaces = 1, Increment = 0.1m, Width = 70 };
     readonly NumericUpDown _threads = new() { Minimum = 1, Maximum = Environment.ProcessorCount, Width = 70 };
-    readonly CheckBox _gpu = new() { AutoSize = true, Text = "large-v3-turbo 음성 인식을 GPU(Vulkan)로 실행 — CPU는 번역·합성에 사용" };
+    readonly CheckBox _gpu = new() { AutoSize = true, Text = "한국어 음성 인식을 GPU(Vulkan)로 실행 — CPU는 번역·합성에 사용" };
     readonly ListView _list = new() { View = View.Details, FullRowSelect = true, Height = 200, Dock = DockStyle.Fill, HeaderStyle = ColumnHeaderStyle.Nonclickable };
     readonly ProgressBar _progress = new() { Dock = DockStyle.Fill, Height = 18 };
     readonly Label _status = new() { AutoSize = true, Text = "" };
@@ -41,9 +41,8 @@ public sealed class LocalEngineForm : Form
         _speedEn.Value = Math.Clamp((decimal)Math.Round(settings.TtsSpeedEn, 2), 0.7m, 1.3m);
         _speedKo.Value = Math.Clamp((decimal)Math.Round(settings.TtsSpeed, 2), 0.7m, 1.3m);
         _threads.Value = Math.Clamp(settings.Threads, 1, Environment.ProcessorCount);
-        _gpu.Enabled = LocalEngineCatalog.VulkanSttAvailable;
-        _gpu.Checked = settings.SttGpu && _gpu.Enabled;
-        if (!_gpu.Enabled) _gpu.Text += " (Vulkan 빌드 없음: tools\\build-whisper-vulkan.cmd)";
+        _gpu.Checked = settings.SttGpu;
+        UpdateGpu();
 
         _list.Columns.Add("구성 요소", 470);
         _list.Columns.Add("크기", 90);
@@ -70,7 +69,7 @@ public sealed class LocalEngineForm : Form
         Row("한국어 인식 힌트", _hintKo);
         Full(new Label
         {
-            Text = "자주 나오는 이름·회사명·용어를 쉼표로 적으면 한국어 인식이 그 표기를 따릅니다 (말소리가 충분한 문장에만 적용).",
+            Text = "자주 나오는 이름·회사명·용어를 쉼표로 적으면 한국어 인식이 그 표기를 따릅니다. 한글 용어(3글자 이상)는 비슷하게 잘못 들린 표기를 바로잡습니다 (예: 캐처즈 리서치 → 캐츠워즈리서치).",
             AutoSize = true, MaximumSize = new Size(440, 0), ForeColor = SystemColors.GrayText, Margin = new Padding(3, 0, 3, 6),
         });
         Row("음성 합성", _tts);
@@ -97,7 +96,7 @@ public sealed class LocalEngineForm : Form
         Controls.Add(grid);
         AcceptButton = _close;
 
-        _stt.SelectedIndexChanged += (_, _) => { Read(); RefreshList(); };
+        _stt.SelectedIndexChanged += (_, _) => { UpdateGpu(); Read(); RefreshList(); };
         _tts.SelectedIndexChanged += (_, _) => { Read(); RefreshList(); };
         _steps.ValueChanged += (_, _) => Read();
         _hintKo.TextChanged += (_, _) => Read();
@@ -105,7 +104,7 @@ public sealed class LocalEngineForm : Form
         _speedEn.ValueChanged += (_, _) => Read();
         _speedKo.ValueChanged += (_, _) => Read();
         _threads.ValueChanged += (_, _) => Read();
-        _gpu.CheckedChanged += (_, _) => Read();
+        _gpu.CheckedChanged += (_, _) => { Read(); RefreshList(); };
         _install.Click += async (_, _) => await InstallAsync();
         FormClosing += (_, e) =>
         {
@@ -118,7 +117,7 @@ public sealed class LocalEngineForm : Form
 
     void Read()
     {
-        _settings.SttModel = (_stt.SelectedItem as ComboItem)?.Value as string ?? "ko-turbo";
+        _settings.SttModel = (_stt.SelectedItem as ComboItem)?.Value as string ?? "ko-cohere";
         _settings.TtsModel = (_tts.SelectedItem as ComboItem)?.Value as string ?? "supertonic-2";
         _settings.TtsSteps = (int)_steps.Value;
         _settings.SttHintKo = _hintKo.Text.Trim();
@@ -126,7 +125,18 @@ public sealed class LocalEngineForm : Form
         _settings.TtsSpeedEn = (float)_speedEn.Value;
         _settings.TtsSpeed = (float)_speedKo.Value;
         _settings.Threads = (int)_threads.Value;
-        _settings.SttGpu = _gpu.Checked;
+        if (_gpu.Enabled) _settings.SttGpu = _gpu.Checked;
+    }
+
+    /// <summary>GPU option per selected profile: Cohere needs only the Vulkan driver, whisper turbo a locally built Vulkan whisper-server.</summary>
+    void UpdateGpu()
+    {
+        var id = (_stt.SelectedItem as ComboItem)?.Value as string ?? _settings.SttModel;
+        var korean = LocalEngineCatalog.Stt(LocalEngineCatalog.Profile(id).KoModel);
+        _gpu.Enabled = korean.Id != "small" && LocalEngineCatalog.GpuAvailableFor(korean);
+        _gpu.Checked = _gpu.Enabled && _settings.SttGpu;
+        _gpu.Text = "한국어 음성 인식을 GPU(Vulkan)로 실행 — CPU는 번역·합성에 사용" + (_gpu.Enabled || korean.Id == "small" ? ""
+            : korean.IsCohere ? " (Vulkan 드라이버 없음)" : " (Vulkan 빌드 없음: tools\\build-whisper-vulkan.cmd)");
     }
 
     void RefreshList()

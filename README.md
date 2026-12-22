@@ -15,11 +15,11 @@ Switch with **엔진** (Engine) at the top. Local mode does all processing on th
 
 | Stage | Local engine | Server (speedwagon-sts) |
 | --- | --- | --- |
-| Speech recognition | whisper.cpp b5907 (BLAS): Korean `large-v3-turbo-q8_0` (audio_ctx 448), English `small-q5_1` | whisper large-v3-turbo q8_0 |
+| Speech recognition | Korean: **Cohere Transcribe 2** (2B, Q5_K) on CrispASR v0.8.61 (GPU Vulkan, CPU fallback); English: whisper.cpp b5907 (BLAS) `small-q5_1` | whisper large-v3-turbo q8_0 |
 | Translation | llama.cpp b13589 (CPU) + **Hy-MT3 1.8B Q4_K_M** (streaming) | Hy-MT3 1.8B 1.25-bit |
 | Speech synthesis | **Supertonic 2** (ONNX, in-process; optional: Supertonic 3) | edge-tts (online) |
 
-On first run, **로컬 엔진…** (Local engine…) downloads the required files (about 2.7 GB) to
+On first run, **로컬 엔진…** (Local engine…) downloads the required files (about 3.4 GB) to
 `%LOCALAPPDATA%\SpeedwagonSts\engines` and `models`. Engine processes listen only on 127.0.0.1 (random ports) and
 exit together with the app, including when it crashes.
 
@@ -34,12 +34,19 @@ Measured on a Ryzen 5 7430U (6 cores, no discrete GPU), for an utterance of abou
 - **Speech recognition profile** (chosen in 로컬 엔진…):
   | Profile | Per Korean chunk | Per English chunk | Notes |
   | --- | --- | --- | --- |
-  | Korean turbo q8_0 / English small (default) | ~3.4 s | ~0.45 s | Korean 6/6 correct (GitHub, Kubernetes, pull request, 59,800원) |
+  | Korean Cohere 2B / English small (default) | ~0.5 s (GPU), ~0.8 s (CPU) | ~0.45 s | Most accurate for Korean (see below) |
+  | Korean turbo q8_0 / English small | ~3.4 s (~1.5 s GPU) | ~0.45 s | Korean 6/6 correct (GitHub, Kubernetes, pull request, 59,800원) |
   | turbo q8_0 for both | ~3.4 s | ~3.1 s | Little gain for English (Kubernetes and the like) |
   | small for both | ~0.46 s | ~0.45 s | 2 of 6 Korean sentences misrecognized ("기탑의 플리 퀘스트") |
+- **Cohere Transcribe 2 for Korean (default):** compared with turbo on the same audio —
+  182 recorded meeting chunks: turbo errors such as "자논 본역기" (자동 번역기), "페일을 위해서는" (회의를 위해서는), "햇먹을 로빈" (헤모글로빈) and "타이틀리네요" (잘 들리네요) came out right;
+  60 Zeroth news sentences: character error rate 3.41% vs 4.76% (sentences without digits; Cohere writes numbers as words, "열 시").
+  Per chunk 0.52 s on the Radeon iGPU and 0.78 s on the CPU, against 1.55 s for turbo on the iGPU. It runs in CrispASR (`crispasr --server`, official Windows build),
+  so no local build is needed for the GPU: only the graphics driver's `vulkan-1.dll`. If the GPU build fails to start or stops, the CPU build takes over.
+  It ignores prompts, so the Korean recognition hint is applied as a spelling correction instead (below). The 0.45B Nano model was faster (0.19 s) but less accurate (4.36%).
 - turbo hallucinates repeated sentences below audio_ctx 448 (320 and 384 tested), and q5_0 repeats even at 448, so q8_0 at 448 is used. Repeated sentences are collapsed to one in the client.
 - On this PC (6-core laptop CPU), turbo is more than 3× slower than the server (~1 s per chunk). Speaking Korean continuously makes it share the CPU with translation and synthesis, and a backlog builds up (6 back-to-back sentences: first speech 5.4 s → 11 s). It suits conversations with pauses between sentences. If latency matters more, choose "small for both".
-- **GPU acceleration (Vulkan, turbo recognition only):** whisper.cpp does not ship a Vulkan build for Windows, so build it with `tools\build-whisper-vulkan.cmd`
+- **GPU acceleration for turbo (Vulkan):** whisper.cpp does not ship a Vulkan build for Windows, so build it with `tools\build-whisper-vulkan.cmd`
   (requires `winget install KhronosGroup.VulkanSDK` and the VS 2022 C++ Build Tools). When the build is present, "GPU 가속" (GPU acceleration) in 로컬 엔진… turns on automatically,
   and if the GPU fails to start the app falls back to the CPU. At run time only the graphics driver's `vulkan-1.dll` is needed.
   - On a Radeon integrated GPU (Vega 7 class, no matrix units), turbo alone runs at about CPU speed (3.4–3.8 s), but because it no longer competes with translation and synthesis for the CPU,
@@ -73,7 +80,10 @@ Text starting with `=`, `+` or `@` is prefixed with `'` so Excel does not run it
 - **Sound tags and fillers:** captions whisper writes instead of speech — `[beeping]`, `(gurgling)`, `*쾌*`, `♪` — are removed, and if all that is left is a filler
   such as "아", "어...", "음", "하하하" or "Uh, um", nothing is interpreted ("네", "예", "야" and "OK" are kept). Broken characters (�) are removed as well.
   Applied to the recorded diagnostics, 57 of the 532 rows that had been shown are filtered out, all of them noise or fillers.
-- **Korean recognition hint (로컬 엔진…):** names, company names and terms that come up often, separated by commas, are given to whisper as a prompt so they are spelled consistently.
+- **Korean recognition hint (로컬 엔진…):** names, company names and terms that come up often, separated by commas.
+  Hangul terms of 3+ syllables are corrected in every Korean transcript when a near miss appears at a word start (jamo edit distance ≤ 25%, same initial consonant group):
+  on all recorded and test transcripts (908 lines) it made 21 corrections, all right, and changed nothing else.
+  With whisper turbo the hint is also given to whisper as a prompt so they are spelled consistently.
   The hint is used only for Korean chunks with at least 0.6 s of pitched voice, and if the result loops, uses other scripts or drifts into English, the chunk is recognized again without it.
   Re-recognizing 182 recorded chunks: a company name was spelled correctly 5 times out of 6 instead of 2, a person's name and "햇모글로빈" were fixed — about 10 sentences better and 4 slightly worse.
   Used on short chunks too, it caused side effects such as "예" → "Yeah" and multilingual garbage, hence the limits.
@@ -229,6 +239,8 @@ Components used, and their licenses (not included in this repository):
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT | NuGet |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | Downloaded when the local engine is installed |
 | Whisper models (small, large-v3-turbo) | MIT | Downloaded when the local engine is installed |
+| [CrispASR](https://github.com/CrispStrobe/CrispASR) | MIT | Downloaded when the local engine is installed |
+| [Cohere Transcribe 2 GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) (Cohere) | Apache-2.0 | Downloaded when the local engine is installed |
 | Hy-MT3 1.8B (Tencent) | Apache-2.0 | Downloaded when the local engine is installed |
 | Supertonic code / TTS models (Supertone) | MIT / OpenRAIL-M | Downloaded when the local engine is installed |
 

@@ -148,6 +148,9 @@ public sealed class LocalSession : IStsSession
             hinted = false;
         }
         string text = CleanTranscript(stt, item.Chunk);
+        var fixes = new List<KoreanTermFixer.Fix>();
+        if (stt.Language == "ko" && text.Length > 0)
+            text = KoreanTermFixer.Apply(text, KoreanTermFixer.Terms(_host.Settings.SttHintKo), fixes);
         var tr = Ev("transcript"); tr["language"] = stt.Language; tr["text"] = text; tr["latency_ms"] = stt.LatencyMs;
         tr["requested_language"] = requested; tr["input_gain"] = Math.Round(gain, 2); tr["hint"] = hinted; tr["model"] = stt.Model; tr["device"] = stt.Device;
         if (stt.RawText != text)
@@ -156,6 +159,7 @@ public sealed class LocalSession : IStsSession
             bool noise = text.Length == 0 && AlwaysHallucinations.Contains(new string(stt.RawText.Where(char.IsLetterOrDigit).ToArray()).ToLowerInvariant());
             tr[noise ? "filtered_text" : "raw_text"] = stt.RawText;
         }
+        if (fixes.Count > 0) tr["term_fixes"] = new JsonArray(fixes.Select(f => (JsonNode)$"{f.From} → {f.To}").ToArray());
         Emit(tr);
         if (text.Length == 0) return false; // spec: empty transcript → no translation / audio for this chunk
         bool speak = cfg.TtsPlayback != TtsPlayback.Off; // subtitles-only: don't spend CPU on synthesis
@@ -312,7 +316,7 @@ public sealed class LocalSession : IStsSession
     string? HintFor(string language, SpeechChunk chunk)
     {
         var hint = _host.Settings.SttHintKo?.Trim();
-        if (string.IsNullOrEmpty(hint) || language != "ko" || chunk.PitchedMs < 600) return null;
+        if (string.IsNullOrEmpty(hint) || language != "ko" || chunk.PitchedMs < 600 || !_host.AcceptsPrompt(language)) return null;
         return hint.EndsWith('.') ? hint : hint + ".";
     }
 

@@ -87,7 +87,7 @@ public sealed class AppSettings
 {
     public const string DefaultServerUrl = "https://speedwagon-sts.catswords.net";
 
-    const int CurrentVersion = 5;
+    const int CurrentVersion = 6;
     public const string MeToRemoteName = "나 → 상대방";
     public const string RemoteToMeName = "상대방 → 나";
 
@@ -153,6 +153,12 @@ public sealed class AppSettings
             Local.SttModel = "ko-turbo"; // v4: Korean speech on large-v3-turbo q8_0 (server did the same upgrade)
         if (SettingsVersion < 5)
             Local.SttGpu = global::SpeedwagonSts.Client.Core.Local.LocalEngineCatalog.VulkanSttAvailable; // v5: turbo STT on the iGPU when the Vulkan build is installed
+        if (SettingsVersion < 6 && Local.SttModel == "ko-turbo")
+        {
+            // v6: Korean speech on Cohere Transcribe 2 (more accurate and ~3× faster than turbo here); its GPU build needs only the driver.
+            Local.SttModel = "ko-cohere";
+            Local.SttGpu = global::SpeedwagonSts.Client.Core.Local.LocalEngineCatalog.VulkanDriverAvailable;
+        }
         SettingsVersion = CurrentVersion;
         return true;
     }

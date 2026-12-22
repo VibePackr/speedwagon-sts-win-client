@@ -31,21 +31,36 @@ public sealed class LocalEngineHost : IAsyncDisposable
     WhisperProc StartWhisper(SttModelInfo stt, int ctx, int threads, bool gpu)
     {
         int port = FreePort();
+        var model = LocalEngineCatalog.SttModelPath(stt.Id);
+        if (stt.IsCohere)
+        {
+            // Cohere Transcribe 2 handles up to 35 s per pass, so there is no audio context to size.
+            RaiseLog($"STT 엔진 시작: {stt.File} (CrispASR, {(gpu ? "GPU Vulkan" : "CPU")})");
+            var crisp = StartProcess(gpu ? LocalEngineCatalog.CrispAsrVulkanExe : LocalEngineCatalog.CrispAsrExe,
+                $"--server --backend cohere_v2 -m \"{model}\" -t {threads} --host 127.0.0.1 --port {port}",
+                gpu ? "crispasr-vulkan" : "crispasr");
+            return new WhisperProc { Process = crisp, Port = port, Ctx = int.MaxValue, Gpu = gpu, Model = stt };
+        }
         RaiseLog($"STT 엔진 시작: {stt.File} (audio_ctx {ctx}, {(gpu ? "GPU Vulkan" : "CPU")})");
         var proc = StartProcess(gpu ? LocalEngineCatalog.WhisperVulkanExe : LocalEngineCatalog.WhisperServerExe,
-            $"-m \"{LocalEngineCatalog.SttModelPath(stt.Id)}\" -t {threads} -ac {ctx} -nt -bo 1 -bs 1 -nf " +
+            $"-m \"{model}\" -t {threads} -ac {ctx} -nt -bo 1 -bs 1 -nf " +
             $"--host 127.0.0.1 --port {port}", gpu ? "whisper-vulkan" : "whisper");
-        return new WhisperProc { Process = proc, Port = port, Ctx = ctx, Gpu = gpu };
+        return new WhisperProc { Process = proc, Port = port, Ctx = ctx, Gpu = gpu, Model = stt };
     }
 
-    /// <summary>True when the turbo model actually runs on the GPU.</summary>
+    /// <summary>False for models that ignore an initial prompt (Cohere): no point sending the Korean hint.</summary>
+    public bool AcceptsPrompt(string language) => !LocalEngineCatalog.Stt(LocalEngineCatalog.Profile(Settings.SttModel).ModelFor(language)).IsCohere;
+
+    /// <summary>True when the Korean model (Cohere / turbo) actually runs on the GPU.</summary>
     public bool SttOnGpu => _whispers.Values.Any(w => w.Gpu && !w.Process.HasExited);
 
     sealed class WhisperProc
     {
         public required Process Process;
         public required int Port, Ctx;
+        public required SttModelInfo Model;
         public bool Gpu;
+        public string ReadyUrl => $"http://127.0.0.1:{Port}/" + (Model.IsCohere ? "health" : "");
         public readonly SemaphoreSlim Lock = new(1, 1); // one request at a time; FIFO across sessions
     }
     string? _signature;
@@ -63,11 +78,12 @@ public sealed class LocalEngineHost : IAsyncDisposable
             string Dev(string model)
             {
                 if (_whispers.TryGetValue(model, out var w) && !w.Process.HasExited) return w.Gpu ? "GPU" : _vulkanFailed && Settings.SttGpu && model != "small" ? "CPU · GPU 실패" : "CPU";
-                return Settings.SttGpu && model != "small" && LocalEngineCatalog.VulkanSttAvailable ? "GPU" : "CPU";
+                return Settings.SttGpu && model != "small" && LocalEngineCatalog.GpuAvailableFor(LocalEngineCatalog.Stt(model)) ? "GPU" : "CPU";
             }
+            string Name(string model) => model == "cohere-2b" ? "Cohere 2B" : model;
             string stt = p.KoModel == p.EnModel
-                ? $"한국어·영어 {p.KoModel} ({Dev(p.KoModel)})"
-                : $"한국어 {p.KoModel} ({Dev(p.KoModel)}) · 영어 {p.EnModel} ({Dev(p.EnModel)})";
+                ? $"한국어·영어 {Name(p.KoModel)} ({Dev(p.KoModel)})"
+                : $"한국어 {Name(p.KoModel)} ({Dev(p.KoModel)}) · 영어 {Name(p.EnModel)} ({Dev(p.EnModel)})";
             int threads = Settings.Threads;
             return $"인식: {stt} | 번역: Hy-MT3 1.8B (CPU {threads}스레드) | 합성: {LocalEngineCatalog.Tts(Settings.TtsModel).Id} (CPU)";
         }
@@ -96,8 +112,8 @@ public sealed class LocalEngineHost : IAsyncDisposable
                 int ctx = Math.Clamp(Math.Max(stt.MinAudioCtx, maxChunkMs / 20 + 64), 1, 1500);
                 if (_whispers.TryGetValue(id, out var cur) && !cur.Process.HasExited && cur.Ctx >= ctx) continue;
                 KillWhisper(id);
-                // small stays on the CPU: at 0.5 s it gains nothing from this iGPU, and it keeps the GPU free for turbo.
-                bool gpu = s.SttGpu && id != "small" && LocalEngineCatalog.VulkanSttAvailable && !_vulkanFailed;
+                // small stays on the CPU: at 0.5 s it gains nothing from this iGPU, and it keeps the GPU free for the Korean model.
+                bool gpu = s.SttGpu && id != "small" && LocalEngineCatalog.GpuAvailableFor(stt) && !_vulkanFailed;
                 _whispers[id] = StartWhisper(stt, ctx, s.Threads, gpu);
             }
             if (restartAll || _llama is not { HasExited: false })
@@ -120,7 +136,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
 
             foreach (var (id, w) in _whispers.ToList())
             {
-                try { await WaitReadyAsync($"http://127.0.0.1:{w.Port}/", w.Process, "STT", ct); }
+                try { await WaitReadyAsync(w.ReadyUrl, w.Process, "STT", ct); }
                 catch (Exception ex) when (w.Gpu && ex is not OperationCanceledException)
                 {
                     // Driver / Vulkan trouble: fall back to the CPU build for the rest of this run.
@@ -129,7 +145,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
                     KillWhisper(id);
                     var cpu = StartWhisper(LocalEngineCatalog.Stt(id), w.Ctx, s.Threads, gpu: false);
                     _whispers[id] = cpu;
-                    await WaitReadyAsync($"http://127.0.0.1:{cpu.Port}/", cpu.Process, "STT", ct);
+                    await WaitReadyAsync(cpu.ReadyUrl, cpu.Process, "STT", ct);
                 }
             }
             await WaitReadyAsync($"http://127.0.0.1:{_llamaPort}/health", _llama!, "번역", ct);
@@ -173,8 +189,17 @@ public sealed class LocalEngineHost : IAsyncDisposable
             // Plain json: verbose_json computes token timestamps and costs ~0.4 s per chunk on this class of CPU.
             form.Add(new StringContent("json"), "response_format");
             form.Add(new StringContent("0"), "temperature");
-            if (!string.IsNullOrWhiteSpace(prompt)) form.Add(new StringContent(prompt), "prompt");
-            using var res = await Http.PostAsync($"http://127.0.0.1:{w.Port}/inference", form, ct);
+            if (!string.IsNullOrWhiteSpace(prompt) && !w.Model.IsCohere) form.Add(new StringContent(prompt), "prompt");
+            HttpResponseMessage res;
+            try { res = await Http.PostAsync($"http://127.0.0.1:{w.Port}/inference", form, ct); }
+            catch (HttpRequestException) when (w.Gpu && w.Process.HasExited)
+            {
+                // The GPU engine died mid-run (driver reset, out of video memory): restart on the CPU next time.
+                _vulkanFailed = true;
+                RaiseLog("GPU(Vulkan) 음성 인식 엔진이 중단되어 다음 시작부터 CPU를 사용합니다.");
+                throw;
+            }
+            using var _ = res;
             var body = await res.Content.ReadAsStringAsync(ct);
             if (!res.IsSuccessStatusCode) throw new InvalidOperationException($"STT 실패 (HTTP {(int)res.StatusCode}): {body}");
             var o = JsonNode.Parse(body) as JsonObject ?? throw new InvalidDataException("STT 응답 오류");

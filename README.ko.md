@@ -11,11 +11,11 @@
 
 | 단계 | 로컬 엔진 | 서버 (speedwagon-sts) |
 | --- | --- | --- |
-| 음성 인식 | whisper.cpp b5907 (BLAS): 한국어 `large-v3-turbo-q8_0` (audio_ctx 448), 영어 `small-q5_1` | whisper large-v3-turbo q8_0 |
+| 음성 인식 | 한국어: **Cohere Transcribe 2** (2B, Q5_K) · CrispASR v0.8.61 (GPU Vulkan, 실패 시 CPU), 영어: whisper.cpp b5907 (BLAS) `small-q5_1` | whisper large-v3-turbo q8_0 |
 | 번역 | llama.cpp b13589 (CPU) + **Hy-MT3 1.8B Q4_K_M** (스트리밍) | Hy-MT3 1.8B 1.25bit |
 | 음성 합성 | **Supertonic 2** (ONNX, 앱 내부; 선택: Supertonic 3) | edge-tts (온라인) |
 
-처음 실행 시 **로컬 엔진…** 에서 필요한 파일(약 2.7 GB)을 내려받습니다. 저장 위치: `%LOCALAPPDATA%\SpeedwagonSts\engines`, `models`.
+처음 실행 시 **로컬 엔진…** 에서 필요한 파일(약 3.4 GB)을 내려받습니다. 저장 위치: `%LOCALAPPDATA%\SpeedwagonSts\engines`, `models`.
 엔진 프로세스는 127.0.0.1 임의 포트에서만 열리고, 앱이 종료되면(비정상 종료 포함) 함께 종료됩니다.
 
 Ryzen 5 7430U (6코어, 외장 GPU 없음) 측정, 약 4초 발화 기준:
@@ -29,12 +29,19 @@ Ryzen 5 7430U (6코어, 외장 GPU 없음) 측정, 약 4초 발화 기준:
 - **음성 인식 구성** (로컬 엔진… 에서 선택):
   | 구성 | 한국어 청크당 | 영어 청크당 | 비고 |
   | --- | --- | --- | --- |
-  | 한국어 turbo q8_0 / 영어 small (기본) | 약 3.4초 | 약 0.45초 | 한국어 6/6 정확 (GitHub·Kubernetes·풀 리퀘스트·59,800원) |
+  | 한국어 Cohere 2B / 영어 small (기본) | 약 0.5초 (GPU), 약 0.8초 (CPU) | 약 0.45초 | 한국어 가장 정확 (아래 참고) |
+  | 한국어 turbo q8_0 / 영어 small | 약 3.4초 (GPU 약 1.5초) | 약 0.45초 | 한국어 6/6 정확 (GitHub·Kubernetes·풀 리퀘스트·59,800원) |
   | 모두 turbo q8_0 | 약 3.4초 | 약 3.1초 | 영어 이득은 작음 (Kubernetes 정도) |
   | 모두 small | 약 0.46초 | 약 0.45초 | 한국어 6문장 중 2문장 오인식 ("기탑의 플리 퀘스트") |
+- **한국어는 Cohere Transcribe 2 (기본):** 같은 음성으로 turbo와 비교 —
+  녹음된 회의 청크 182개: turbo가 틀린 "자논 본역기"(자동 번역기), "페일을 위해서는"(회의를 위해서는), "햇먹을 로빈"(헤모글로빈), "타이틀리네요"(잘 들리네요) 등을 바르게 인식.
+  Zeroth 뉴스 60문장: 글자 오류율 3.41% (turbo 4.76%, 숫자 없는 문장 기준 — Cohere는 숫자를 "열 시"처럼 한글로 적음).
+  청크당 Radeon 내장 GPU 0.52초, CPU 0.78초 (turbo GPU 1.55초). CrispASR(`crispasr --server`, 공식 Windows 빌드)로 실행하므로 GPU용 직접 빌드가 필요 없고
+  그래픽 드라이버의 `vulkan-1.dll`만 있으면 됩니다. GPU 빌드가 시작하지 못하거나 중간에 멈추면 CPU 빌드로 넘어갑니다.
+  prompt를 쓰지 않는 모델이라 한국어 인식 힌트는 표기 보정으로 적용됩니다(아래). 0.45B Nano 모델은 더 빠르지만(0.19초) 덜 정확했습니다(4.36%).
 - turbo는 audio_ctx 448 미만에서 문장 반복 환각이 생기고(320·384 시험), q5_0은 448에서도 반복이 생겨 q8_0 / 448을 씁니다. 반복된 문장은 클라이언트에서 한 번만 남깁니다.
 - 이 PC(6코어 노트북 CPU)에서 turbo는 서버(청크당 약 1초)보다 3배 이상 느립니다. 한국어로 쉬지 않고 계속 말하면 번역·합성과 CPU를 나눠 쓰며 대기가 쌓여(연속 6문장 시험: 첫 음성까지 5.4초 → 11초), 문장 사이에 쉼이 있는 대화에 맞습니다. 지연이 더 중요하면 "모두 small"을 고르세요.
-- **GPU 가속 (Vulkan, 음성 인식 turbo 전용):** whisper.cpp는 Windows용 Vulkan 빌드를 배포하지 않아 `tools\build-whisper-vulkan.cmd`로 직접 빌드합니다
+- **turbo GPU 가속 (Vulkan):** whisper.cpp는 Windows용 Vulkan 빌드를 배포하지 않아 `tools\build-whisper-vulkan.cmd`로 직접 빌드합니다
   (필요: `winget install KhronosGroup.VulkanSDK`, VS 2022 C++ Build Tools). 빌드가 있으면 로컬 엔진… → "GPU 가속"이 자동으로 켜지고,
   GPU 시작에 실패하면 CPU로 자동 전환합니다. 실행에는 그래픽 드라이버의 `vulkan-1.dll`만 필요합니다.
   - Radeon 내장 GPU(Vega 7급, 행렬 연산 유닛 없음)에서 turbo 단독 속도는 CPU와 비슷하지만(3.4–3.8초), 번역·합성과 CPU를 다투지 않아
@@ -68,9 +75,12 @@ Ryzen 5 7430U (6코어, 외장 GPU 없음) 측정, 약 4초 발화 기준:
 - **소리 표기·감탄사 제거:** whisper가 말 대신 적는 `[beeping]`, `(gurgling)`, `*쾌*`, `♪`는 지우고, 남은 것이
   "아", "어...", "음", "하하하", "Uh, um" 같은 감탄사뿐이면 통역하지 않습니다("네", "예", "야", "OK"는 유지). 깨진 글자(�)도 지웁니다.
   진단 기록에 적용하면 표시되던 532행 중 57행이 걸러지며, 모두 잡음·감탄사였습니다.
-- **한국어 인식 힌트 (로컬 엔진…):** 자주 나오는 이름·회사명·용어를 쉼표로 적으면 whisper에 prompt로 주어 표기를 맞춥니다.
+- **한국어 인식 힌트 (로컬 엔진…):** 자주 나오는 이름·회사명·용어를 쉼표로 적습니다.
+  3글자 이상 한글 용어는 모든 한국어 인식 결과에서 단어 첫머리에 비슷한 표기가 나오면 바로잡습니다 (자모 편집 거리 25% 이하, 첫 자음 계열이 같을 때).
+  녹음·시험 인식 결과 908줄에 적용해 21곳을 고쳤고 모두 맞았으며, 다른 곳은 바꾸지 않았습니다 (예: "캐처즈 리서치" → "캐츠워즈리서치", "권남현" → "고남현").
+  whisper turbo를 쓸 때는 whisper에 prompt로도 주어 표기를 맞춥니다.
   말소리(성대 떨림)가 0.6초 이상인 한국어 청크에만 쓰고, 결과가 반복·다른 문자·영어로 쏠리면 힌트 없이 다시 인식합니다.
-  진단 기록 182청크 재인식: "캐치워즈 리서치" 6번 중 2→5번 정확, "고온담 현"→"고남현", "햇먹을 로빈"→"햇모글로빈" 등 약 10문장 개선, 4문장 소폭 악화.
+  진단 기록 182청크 재인식: "캐츠워즈리서치" 6번 중 2→5번 정확, "고온담 현"→"고남현", "햇먹을 로빈"→"햇모글로빈" 등 약 10문장 개선, 4문장 소폭 악화.
   짧은 청크에까지 쓰면 "예"→"Yeah", 다국어 쓰레기 출력 같은 부작용이 있어 제한했습니다.
   (시험했지만 채택하지 않음: 직전 문장을 prompt로 주기 — 없는 말을 지어냄, 빔 서치 5 — 37% 느리고 반복 오류 증가.)
 - **환각 필터:** "다음 영상에서 만나요" 같은 방송 맺음말은 항상 버리고, "감사합니다"·"Thank you"는 말소리가 0.4초 미만일 때만 버립니다.
@@ -222,6 +232,8 @@ Copyright © 2026 Catswords OSS, Namhyeon Go
 | [ONNX Runtime](https://github.com/microsoft/onnxruntime) | MIT | NuGet |
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | 로컬 엔진 설치 시 내려받음 |
 | Whisper 모델 (small, large-v3-turbo) | MIT | 로컬 엔진 설치 시 내려받음 |
+| [CrispASR](https://github.com/CrispStrobe/CrispASR) | MIT | 로컬 엔진 설치 시 내려받음 |
+| [Cohere Transcribe 2 GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) (Cohere) | Apache-2.0 | 로컬 엔진 설치 시 내려받음 |
 | Hy-MT3 1.8B (Tencent) | Apache-2.0 | 로컬 엔진 설치 시 내려받음 |
 | Supertonic 코드 / TTS 모델 (Supertone) | MIT / OpenRAIL-M | 로컬 엔진 설치 시 내려받음 |
 

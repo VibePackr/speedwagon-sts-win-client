@@ -2,9 +2,13 @@ using System.IO.Compression;
 
 namespace SpeedwagonSts.Client.Core.Local;
 
-public sealed record SttModelInfo(string Id, string File, int MinAudioCtx, long ApproxBytes);
+/// <summary>A speech recognition model. Engine "whisper" runs in whisper-server, "cohere" in crispasr --server.</summary>
+public sealed record SttModelInfo(string Id, string File, int MinAudioCtx, long ApproxBytes, string Engine = "whisper", string? Url = null)
+{
+    public bool IsCohere => Engine == "cohere";
+}
 
-/// <summary>Which whisper model handles each spoken language (auto = language not fixed for the direction).</summary>
+/// <summary>Which STT model handles each spoken language (auto = language not fixed for the direction).</summary>
 public sealed record SttProfile(string Id, string Label, string KoModel, string EnModel, string AutoModel)
 {
     public string ModelFor(string language) => language switch { "ko" => KoModel, "en" => EnModel, _ => AutoModel };
@@ -30,6 +34,9 @@ public static class LocalEngineCatalog
 {
     public const string WhisperBuild = "b5907";
     public const string LlamaBuild = "b13589";
+    /// <summary>CrispASR: ggml runtime for Cohere Transcribe 2 (Apache-2.0 model, MIT runtime).</summary>
+    public const string CrispAsrBuild = "v0.8.61";
+    const string CohereRevision = "22225efed010d41d55c7b6e188111088fab07be4";
 
     public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpeedwagonSts");
     public static string EnginesDir => Path.Combine(Root, "engines");
@@ -42,6 +49,12 @@ public static class LocalEngineCatalog
     public static string WhisperVulkanExe => Path.Combine(EnginesDir, "whisper-vulkan", "whisper-server.exe");
     public static bool VulkanSttAvailable => File.Exists(WhisperVulkanExe) &&
         File.Exists(Path.Combine(Environment.SystemDirectory, "vulkan-1.dll"));
+    public static string CrispAsrExe => Path.Combine(EnginesDir, "crispasr", "crispasr.exe");
+    public static string CrispAsrVulkanExe => Path.Combine(EnginesDir, "crispasr-vulkan", "crispasr.exe");
+    /// <summary>The GPU driver's Vulkan loader: all the official CrispASR Vulkan build needs.</summary>
+    public static bool VulkanDriverAvailable => File.Exists(Path.Combine(Environment.SystemDirectory, "vulkan-1.dll"));
+    /// <summary>Whether this model can run on the GPU here (whisper needs the locally built Vulkan whisper-server).</summary>
+    public static bool GpuAvailableFor(SttModelInfo stt) => stt.IsCohere ? VulkanDriverAvailable : VulkanSttAvailable;
     public static string LlamaServerExe => Path.Combine(EnginesDir, "llama", "llama-server.exe");
     public static string MtModelPath => Path.Combine(ModelsDir, "mt", "Hy-MT3-1.8B-Q4_K_M.gguf");
 
@@ -49,11 +62,17 @@ public static class LocalEngineCatalog
     {
         new("small", "ggml-small-q5_1.bin", 256, 190_000_000),
         new("turbo-q8_0", "ggml-large-v3-turbo-q8_0.bin", 448, 874_000_000),
+        // Cohere Transcribe 2 (2.15B) Q5_K. Measured here on Korean: recorded meeting chunks clearly better than turbo
+        // ("자논 본역기" → "자동 번역기", "페일을 위해서는" → "회의를 위해서는"); news-sentence CER 3.41% vs turbo 4.76%;
+        // 0.52 s per chunk on the iGPU (Vulkan), 0.78 s on the CPU, turbo 1.55 s on the iGPU. Ignores prompts.
+        new("cohere-2b", "cohere-transcribe-2-q5_k.gguf", 0, 1_517_371_360, "cohere",
+            $"https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF/resolve/{CohereRevision}/cohere-transcribe-2-q5_k.gguf"),
     };
 
     public static readonly SttProfile[] SttProfiles =
     {
-        new("ko-turbo", "한국어는 large-v3-turbo q8_0, 영어는 small (권장)", "turbo-q8_0", "small", "turbo-q8_0"),
+        new("ko-cohere", "한국어는 Cohere Transcribe 2 (2B), 영어는 Whisper small (권장)", "cohere-2b", "small", "cohere-2b"),
+        new("ko-turbo", "한국어는 Whisper large-v3-turbo q8_0, 영어는 small", "turbo-q8_0", "small", "turbo-q8_0"),
         new("turbo", "모두 large-v3-turbo q8_0 (가장 정확 · 영어도 청크당 약 3초)", "turbo-q8_0", "turbo-q8_0", "turbo-q8_0"),
         new("small", "모두 Whisper small (가장 빠름 · 청크당 약 0.5초, 한국어 용어 오인식 많음)", "small", "small", "small"),
     };
@@ -68,7 +87,7 @@ public static class LocalEngineCatalog
 
     public static SttModelInfo Stt(string id) => SttModels.FirstOrDefault(m => m.Id == id) ?? SttModels[0];
     public static TtsModelInfo Tts(string id) => TtsModels.FirstOrDefault(m => m.Id == id) ?? TtsModels[0];
-    public static string SttModelPath(string id) => Path.Combine(ModelsDir, "whisper", Stt(id).File);
+    public static string SttModelPath(string id) => Path.Combine(ModelsDir, Stt(id).IsCohere ? "cohere" : "whisper", Stt(id).File);
     public static string TtsModelDir(string id) => Path.Combine(ModelsDir, Tts(id).Id);
 
     static readonly string[] TtsFiles =
@@ -90,10 +109,22 @@ public static class LocalEngineCatalog
                 "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf",
                 MtModelPath, 1_350_000_000),
         };
-        foreach (var stt in Profile(s.SttModel).Models.Select(Stt))
+        var models = Profile(s.SttModel).Models.Select(Stt).ToList();
+        foreach (var stt in models)
             list.Insert(2, new($"STT 모델: {stt.File}",
-                $"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{stt.File}",
+                stt.Url ?? $"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{stt.File}",
                 SttModelPath(stt.Id), stt.ApproxBytes));
+        if (models.Any(m => m.IsCohere))
+        {
+            // The CPU build is always installed: it is the fallback when the GPU cannot run the model.
+            list.Insert(1, new($"CrispASR {CrispAsrBuild} (CPU)",
+                $"https://github.com/CrispStrobe/CrispASR/releases/download/{CrispAsrBuild}/crispasr-windows-x86_64-cpu.zip",
+                Path.Combine(EnginesDir, "crispasr"), 10_057_571, true, "crispasr.exe"));
+            if (s.SttGpu && VulkanDriverAvailable)
+                list.Insert(2, new($"CrispASR {CrispAsrBuild} (GPU Vulkan)",
+                    $"https://github.com/CrispStrobe/CrispASR/releases/download/{CrispAsrBuild}/crispasr-windows-x86_64-vulkan.zip",
+                    Path.Combine(EnginesDir, "crispasr-vulkan"), 38_348_609, true, "crispasr.exe"));
+        }
         foreach (var f in TtsFiles)
             list.Add(new($"TTS 모델: {tts.Id}/{f}",
                 $"https://huggingface.co/{tts.Repo}/resolve/{tts.Revision}/{f}",
@@ -108,7 +139,7 @@ public static class LocalEngineCatalog
 public sealed class LocalEngineSettings
 {
     /// <summary>An <see cref="SttProfile"/> id (kept under the old name for settings compatibility).</summary>
-    public string SttModel { get; set; } = "ko-turbo";
+    public string SttModel { get; set; } = "ko-cohere";
     public string TtsModel { get; set; } = "supertonic-2";
     /// <summary>Flow-matching steps for Supertonic (quality vs speed); 5 is near-default quality.</summary>
     public int TtsSteps { get; set; } = 5;
@@ -120,8 +151,9 @@ public sealed class LocalEngineSettings
     /// </summary>
     public float TtsSpeedEn { get; set; } = 0.9f;
     /// <summary>
-    /// Names and terms that come up in Korean speech (comma-separated), given to whisper as a prompt so they are
-    /// spelled consistently ("캐치워즈 리서치" instead of 개초어즈 / 캣츠오즈). Empty = no hint.
+    /// Names and terms that come up in Korean speech (comma-separated) so they are spelled consistently
+    /// ("캐츠워즈리서치" instead of 개초어즈 / 캐처즈): whisper gets them as a prompt; for every model, near-miss
+    /// spellings of the Hangul terms are corrected in the transcript (<see cref="KoreanTermFixer"/>). Empty = none.
     /// </summary>
     public string SttHintKo { get; set; } = "";
 
@@ -134,10 +166,10 @@ public sealed class LocalEngineSettings
     /// </summary>
     public const float ModelSpeedLimit = 1.3f;
     public int Threads { get; set; } = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
-    /// <summary>Run the large-v3-turbo whisper on the GPU (Vulkan build) to leave the CPU to MT / TTS.</summary>
-    public bool SttGpu { get; set; } = VulkanSttAvailableSafe();
+    /// <summary>Run the Korean STT model (Cohere / turbo) on the GPU through Vulkan to leave the CPU to MT / TTS.</summary>
+    public bool SttGpu { get; set; } = VulkanDriverAvailableSafe();
 
-    static bool VulkanSttAvailableSafe() { try { return LocalEngineCatalog.VulkanSttAvailable; } catch { return false; } }
+    static bool VulkanDriverAvailableSafe() { try { return LocalEngineCatalog.VulkanDriverAvailable; } catch { return false; } }
 
     public LocalEngineSettings Clone() => (LocalEngineSettings)MemberwiseClone();
 
