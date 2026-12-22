@@ -1,0 +1,81 @@
+name: build
+
+# Every push / pull request: build the single-file exe and keep it as a workflow artifact.
+# A tag v* (e.g. v0.2.0): the same build with that version, published as a GitHub release.
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Version
+        shell: pwsh
+        run: |
+          if ('${{ github.ref_type }}' -eq 'tag') { $v = '${{ github.ref_name }}'.TrimStart('v') }
+          else { $v = ([xml](Get-Content src/SpeedwagonSts.Client/SpeedwagonSts.Client.csproj)).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1 }
+          "VERSION=$v" >> $env:GITHUB_ENV
+          "PACKAGE=SpeedwagonSts-$v-win-x64" >> $env:GITHUB_ENV
+
+      - name: Publish
+        run: >
+          dotnet publish src/SpeedwagonSts.Client -c Release -r win-x64 --self-contained
+          -p:PublishSingleFile=true -p:Version=${{ env.VERSION }} -o out
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $pkg = Join-Path $env:RUNNER_TEMP $env:PACKAGE
+          New-Item -ItemType Directory $pkg | Out-Null
+          Copy-Item out/SpeedwagonSts.Client.exe, out/*.dll, LICENSE, README.md, README.ko.md, CHANGELOG.md $pkg
+          New-Item -ItemType Directory dist | Out-Null
+          Compress-Archive -Path "$pkg/*" -DestinationPath "dist/$env:PACKAGE.zip"
+          $hash = (Get-FileHash "dist/$env:PACKAGE.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  $env:PACKAGE.zip" | Out-File -Encoding ascii "dist/$env:PACKAGE.zip.sha256"
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.PACKAGE }}
+          path: dist/*
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Release notes from CHANGELOG.md
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          # The section "## [x.y.z] …" up to the next "## [" heading.
+          awk -v v="$v" '/^## \[/{ if (p) exit; p = index($0, "[" v "]") > 0; next } p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See CHANGELOG.md." > notes.md
+          cat notes.md
+
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Speedwagon STS Windows Client $GITHUB_REF_NAME" --notes-file notes.md

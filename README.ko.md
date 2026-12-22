@@ -2,8 +2,37 @@
 
 [English](README.md) | **한국어**
 
+[![build](https://github.com/gnh1201/speedwagon-sts-win-client/actions/workflows/build.yml/badge.svg)](https://github.com/gnh1201/speedwagon-sts-win-client/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/gnh1201/speedwagon-sts-win-client)](https://github.com/gnh1201/speedwagon-sts-win-client/releases/latest)
+[![license](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+
+회의·영상을 위한 Windows용 실시간 영↔한 동시통역 프로그램입니다. 내가 한국어로 말하면 상대는 영어로 듣고,
+상대가 영어로 말하면 나는 한국어로 듣습니다.
+
+![실적 발표 통역 중: 모든 방향을 한 표에 방향별 색으로 표시](docs/screenshot.png)
+
 `speedwagon-sts` 서버(실시간 영↔한 음성 통역)용 Windows 데스크톱 클라이언트입니다.
 마이크·앱 오디오를 16 kHz PCM16으로 WebSocket에 스트리밍하고, 번역된 TTS(MP3)를 **선택한 출력 장치**(예: VB-Audio Virtual Cable)로 순서대로 재생합니다.
+
+## 내려받기
+
+[**Releases**](https://github.com/gnh1201/speedwagon-sts-win-client/releases/latest)에서 `SpeedwagonSts-<버전>-win-x64.zip`을 받아
+아무 폴더에나 풀고 `SpeedwagonSts.Client.exe`를 실행하세요. 설치는 필요 없습니다(.NET 포함).
+zip 옆의 `.sha256` 파일로 내려받은 파일을 확인할 수 있습니다(`Get-FileHash <zip> -Algorithm SHA256`).
+
+- **요구 사항:** Windows 10 2004(빌드 19041) 이상, x64. 로컬 엔진에 디스크 여유 공간 약 4 GB, 메모리 8 GB.
+  Vulkan 드라이버가 있는 GPU(대부분의 내장·외장 GPU)가 있으면 한국어 인식이 빨라지지만 없어도 됩니다.
+- **회의에 쓰려면:** [VB-Audio Virtual Cable](https://vb-audio.com/Cable/)(무료)을 설치하고 회의 앱의 마이크를 **CABLE Output**으로 고르세요.
+- exe에 아직 코드 서명이 없어 처음 실행할 때 Windows SmartScreen 경고가 나올 수 있습니다: **추가 정보 → 실행**.
+
+### 빠른 시작
+1. 프로그램을 실행합니다. 처음에는 **로컬 엔진…** 창이 열립니다: **필요한 항목 다운로드**(약 3.4 GB, 한 번만)를 누르세요.
+2. 미리 만들어진 두 탭 — **나 → 상대방**(내 마이크 → 회의), **상대방 → 나**(회의 소리 → 내 스피커) — 의 장치를 확인합니다
+   ([기본 구성](#기본-구성-첫-실행-시-자동-생성) 참고).
+3. **▶ 모두 시작**을 누르면 **전체 대화** 탭에 두 방향의 통역이 실시간으로 표시됩니다.
+
+로컬 엔진 대신 speedwagon-sts 서버를 쓰려면 **엔진**에서 **서버**를 고르고 **🔑 등록**으로 로그인하세요
+([서버 인증](#서버-인증-cloudflare-access) 참고).
 
 ## 엔진: 로컬 (기본) / 서버
 
@@ -164,6 +193,18 @@ dotnet publish src/SpeedwagonSts.Client -c Release -r win-x64 --self-contained -
 ```
 
 요구사항: Windows 10 2004(빌드 19041) 이상(프로세스 루프백용), .NET 10 SDK.
+
+### 릴리스
+[GitHub Actions](.github/workflows/build.yml)가 모든 push와 pull request를 빌드합니다(zip은 워크플로 아티팩트로 보관).
+릴리스를 내려면 [CHANGELOG.md](CHANGELOG.md)에 해당 버전 절을 쓰고 csproj의 `<Version>`을 맞춘 뒤 태그를 올립니다:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+워크플로가 그 버전으로 빌드하고(exe 파일 속성에 `0.1.0+<커밋>`으로 표시), `SpeedwagonSts-0.1.0-win-x64.zip`과 `.sha256`,
+CHANGELOG의 해당 절을 릴리스 노트로 하는 릴리스를 만듭니다.
 
 ## 기본 구성 (첫 실행 시 자동 생성)
 

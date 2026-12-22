@@ -2,12 +2,41 @@
 
 **English** | [한국어](README.ko.md)
 
+[![build](https://github.com/gnh1201/speedwagon-sts-win-client/actions/workflows/build.yml/badge.svg)](https://github.com/gnh1201/speedwagon-sts-win-client/actions/workflows/build.yml)
+[![release](https://img.shields.io/github/v/release/gnh1201/speedwagon-sts-win-client)](https://github.com/gnh1201/speedwagon-sts-win-client/releases/latest)
+[![license](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
+
+Real-time English ↔ Korean interpretation for meetings and videos, on Windows. Speak Korean and the other side hears English;
+they speak English and you hear Korean.
+
+![Interpreting an earnings call: every direction in one table, colored per direction](docs/screenshot.png)
+
 A Windows desktop client for real-time English ↔ Korean speech-to-speech interpretation, built for the
 `speedwagon-sts` server. It streams microphone or app audio as 16 kHz PCM16 and plays the translated speech,
 in order, on **the output device you choose** (for example VB-Audio Virtual Cable, so a meeting app hears it).
 It can also do everything on this PC with a local engine.
 
 > The user interface is in Korean. Button and setting names are given below in Korean with an English gloss.
+
+## Download
+
+Get `SpeedwagonSts-<version>-win-x64.zip` from [**Releases**](https://github.com/gnh1201/speedwagon-sts-win-client/releases/latest),
+unzip it anywhere and run `SpeedwagonSts.Client.exe`. Nothing to install: .NET is included.
+The `.sha256` file next to the zip lets you check the download (`Get-FileHash <zip> -Algorithm SHA256`).
+
+- **Requirements:** Windows 10 version 2004 (build 19041) or later, x64. About 4 GB of free disk space and 8 GB of RAM for the local engine.
+  A GPU with a Vulkan driver (most integrated and discrete GPUs) speeds up Korean recognition but is optional.
+- **For meetings:** install [VB-Audio Virtual Cable](https://vb-audio.com/Cable/) (free) and pick **CABLE Output** as the microphone in the meeting app.
+- The exe is not code-signed yet, so Windows SmartScreen may warn on first run: **More info → Run anyway**.
+
+### Quick start
+1. Run the app. On first run **로컬 엔진…** (Local engine…) opens: select **필요한 항목 다운로드** (Download required items), about 3.4 GB, once.
+2. Check the two tabs that are set up for you — **나 → 상대방** (my microphone → the meeting) and **상대방 → 나** (the meeting → my speakers) —
+   and the devices in each (see [Default setup](#default-setup-created-on-first-run)).
+3. Select **▶ 모두 시작** (Start all). The **전체 대화** (Conversation) tab shows both directions as they are interpreted.
+
+For the speedwagon-sts server instead of the local engine, choose **서버** (Server) under **엔진** and select **🔑 등록** (Register) to sign in
+(see [Server authentication](#server-authentication-cloudflare-access)).
 
 ## Engines: local (default) / server
 
@@ -169,6 +198,18 @@ dotnet publish src/SpeedwagonSts.Client -c Release -r win-x64 --self-contained -
 ```
 
 Requirements: Windows 10 2004 (build 19041) or later (for process loopback), .NET 10 SDK.
+
+### Releases
+[GitHub Actions](.github/workflows/build.yml) builds every push and pull request (the zip is kept as a workflow artifact).
+To publish a release, add its section to [CHANGELOG.md](CHANGELOG.md), set `<Version>` in the csproj, then push a tag:
+
+```powershell
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The workflow builds with that version (shown in the exe's file properties as `0.1.0+<commit>`), and creates the release with
+`SpeedwagonSts-0.1.0-win-x64.zip`, its `.sha256`, and the CHANGELOG section as release notes.
 
 ## Default setup (created on first run)
 

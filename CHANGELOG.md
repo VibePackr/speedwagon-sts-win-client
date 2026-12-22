@@ -1,0 +1,32 @@
+# Changelog
+
+All notable changes are listed here. Versions follow [Semantic Versioning](https://semver.org/).
+A release is built by pushing a tag `vX.Y.Z`; its notes are the matching section below.
+
+## [Unreleased]
+
+## [0.1.0] - 2026-12-22
+
+First release.
+
+### Interpretation
+- Real-time English ↔ Korean speech-to-speech interpretation, any number of directions at once
+  (default: my microphone → the other side through VB-Audio Virtual Cable, and the meeting app's audio → my speakers).
+- Inputs: microphone, the audio of every app except this one, or a single app (process loopback).
+- **전체 대화** (Conversation) tab: every direction in one table, colored per direction; CSV export of recognized and translated text.
+- Interpreted speech plays in order on the chosen device; when it falls behind it speeds up (up to 2×, pitch preserved),
+  and on the sending side it can skip or turn off speech.
+
+### Local engine (everything on this PC, default)
+- Korean speech recognition: **Cohere Transcribe 2** (2B, Q5_K) on CrispASR, on the GPU through Vulkan with CPU fallback.
+  English: whisper.cpp `small`.
+- Translation: Hy-MT3 1.8B on llama.cpp. Speech: Supertonic 2 (or 3).
+- Adaptive speech detection, level correction, noise / filler filters, Korean term correction from the hint list.
+- **로컬 엔진…** downloads the engines and models (about 3.4 GB) on first use.
+
+### Server mode
+- Client for the `speedwagon-sts` server (WebSocket, reconnects, keepalive).
+- Cloudflare Access: **🔑 등록** signs in with the default browser (no extra program); a service token can be used for automation.
+
+### Diagnostics
+- Optional recording of input, chunks, interpreted speech and events, for finding the cause of misrecognitions.
