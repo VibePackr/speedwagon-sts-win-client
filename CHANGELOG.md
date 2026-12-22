@@ -5,6 +5,11 @@ A release is built by pushing a tag `vX.Y.Z`; its notes are the matching section
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-23
+
+### Fixed
+- A direction added with **+ 통역 방향 추가** showed its settings column collapsed (labels only, no fields).
+
 ## [0.1.1] - 2026-12-23
 
 ### Changed
