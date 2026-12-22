@@ -10,6 +10,12 @@ public sealed class MainForm : Form, IPipelineHost
     readonly ComboBox _engineMode = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
     readonly TextBox _serverUrl = new() { Width = 300 };
     readonly Control[] _serverControls;
+    readonly Button _login = new() { AutoSize = true };
+    readonly ContextMenuStrip _loginMenu = new();
+    readonly ToolTip _loginTip = new();
+    /// <summary>Signed-in user's Access token (browser sign-in, AccessLogin); preferred over a service token.</summary>
+    CloudflareAccess? _userAccess;
+    CancellationTokenSource? _loginCts;
     readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
     readonly ConversationView _conversation = new();
     readonly TabPage _conversationPage = new("전체 대화");
@@ -34,7 +40,7 @@ public sealed class MainForm : Form, IPipelineHost
     public MainForm()
     {
         _settings = AppSettings.Load();
-        Api = new ServerApi(_settings.ServerUrl);
+        Api = new ServerApi(_settings.ServerUrl, CurrentAccess);
         _engine.Settings = _settings.Local;
         _engine.Log += t => BeginInvokeSafe(() => _health.Text = "로컬 엔진: " + t);
 
@@ -60,7 +66,37 @@ public sealed class MainForm : Form, IPipelineHost
         var serverLabel = new Label { Text = "서버", AutoSize = true, Margin = new Padding(12, 8, 3, 3) };
         var health = Btn("상태 확인", async (_, _) => { ApplyServerUrl(); await CheckHealthAsync(); });
         var voices = Btn("음성 목록 새로고침", async (_, _) => { ApplyServerUrl(); await LoadServerVoicesAsync(); });
-        _serverControls = new Control[] { serverLabel, _serverUrl, health, voices };
+        // Cloudflare Access sign-in in the default browser (AccessLogin); ▾ has log out and the service token for automation.
+        _login.Click += async (_, _) =>
+        {
+            if (_loginCts != null) { _loginCts.Cancel(); return; }
+            if (UserSignedIn) _loginMenu.Show(_login, new Point(0, _login.Height));
+            else await LoginAsync();
+        };
+        _loginMenu.Items.Add("다시 등록 (브라우저 로그인)", null, async (_, _) => await LoginAsync());
+        var logout = _loginMenu.Items.Add("등록 해제", null, async (_, _) =>
+        {
+            AccessLogin.Logout();
+            _userAccess = null;
+            RebuildApi();
+            await CheckHealthAsync();
+        });
+        _loginMenu.Items.Add(new ToolStripSeparator());
+        _loginMenu.Items.Add("서비스 토큰 (자동화용)…", null, async (_, _) =>
+        {
+            ApplyServerUrl();
+            using var dlg = new ServerAuthForm(_settings.ServerUrl);
+            if (dlg.ShowDialog(this) != DialogResult.OK) return;
+            RebuildApi();
+            await CheckHealthAsync();
+        });
+        _loginMenu.Opening += (_, _) => logout.Enabled = UserSignedIn;
+        var loginMore = new Button { Text = "▾", AutoSize = false, Width = 26, Height = _login.PreferredSize.Height, Margin = new Padding(0, 3, 3, 3) };
+        _login.SizeChanged += (_, _) => loginMore.Height = _login.Height;
+        loginMore.Click += (_, _) => _loginMenu.Show(loginMore, new Point(0, loginMore.Height));
+        _login.Margin = new Padding(3, 3, 0, 3);
+        UpdateLoginButton();
+        _serverControls = new Control[] { serverLabel, _serverUrl, _login, loginMore, health, voices };
 
         top.Controls.Add(new Label { Text = "엔진", AutoSize = true, Margin = new Padding(3, 8, 3, 3) });
         top.Controls.Add(_engineMode);
@@ -113,7 +149,7 @@ public sealed class MainForm : Form, IPipelineHost
 
     public SessionFactory CreateSession => current => LocalMode
         ? new LocalSession(_engine, current)
-        : new StsSession(Api.WebSocketUri, () => current().ToConfigMessage());
+        : new StsSession(Api.WebSocketUri, () => current().ToConfigMessage(), Api.Access);
 
     public async Task<byte[]> PreviewAsync(string lang, string voice, string text)
     {
@@ -128,6 +164,7 @@ public sealed class MainForm : Form, IPipelineHost
     {
         if (!LocalMode)
         {
+            await RestoreLoginAsync();
             await Task.WhenAll(CheckHealthAsync(), LoadServerVoicesAsync());
             return;
         }
@@ -148,9 +185,9 @@ public sealed class MainForm : Form, IPipelineHost
         try
         {
             await Task.Run(() => _engine.EnsureStartedAsync(Panels.Max(p => p.Settings.MaxChunkMs)));
-            _health.Text = $"✅ 로컬 엔진 준비됨 — {_engine.Description}";
+            if (LocalMode) _health.Text = $"✅ 로컬 엔진 준비됨 — {_engine.Description}"; // the user may have switched to the server meanwhile
         }
-        catch (Exception ex) { _health.Text = "❌ 로컬 엔진 시작 실패: " + ex.Message; }
+        catch (Exception ex) { if (LocalMode) _health.Text = "❌ 로컬 엔진 시작 실패: " + ex.Message; }
     }
 
     async Task ShowLocalEngineDialogAsync()
@@ -164,6 +201,81 @@ public sealed class MainForm : Form, IPipelineHost
         if (changed && Panels.Any(p => p.IsRunning))
             MessageBox.Show(this, "모델 변경은 통역을 다시 시작하면 적용됩니다.", "로컬 엔진", MessageBoxButtons.OK, MessageBoxIcon.Information);
         else if (LocalMode) await WarmUpLocalAsync();
+    }
+
+    bool UserSignedIn => _userAccess is { Expires: { } e } && e > DateTimeOffset.UtcNow.AddMinutes(1);
+
+    /// <summary>The signed-in user's token while valid, else a saved / environment service token, else none.</summary>
+    CloudflareAccess? CurrentAccess => UserSignedIn ? _userAccess : CloudflareAccess.LoadServiceToken();
+
+    void RebuildApi()
+    {
+        Api = new ServerApi(_settings.ServerUrl, CurrentAccess);
+        UpdateLoginButton();
+    }
+
+    void UpdateLoginButton()
+    {
+        _login.Text = _loginCts != null ? "⏳ 등록 취소"
+            : UserSignedIn ? $"✅ {_userAccess!.Email ?? "로그인됨"}"
+            : CloudflareAccess.LoadServiceToken() != null ? "🔑 등록 (서비스 토큰 사용 중)"
+            : "🔑 등록";
+        var exp = _userAccess?.Expires?.ToLocalTime();
+        _loginTip.SetToolTip(_login, UserSignedIn ? $"Cloudflare Access 로그인 · {exp:M월 d일 HH:mm}까지" : "브라우저에서 Cloudflare Access에 로그인합니다");
+    }
+
+    /// <summary>Pick up a saved, unexpired sign-in (no browser), e.g. from an earlier run today.</summary>
+    Task RestoreLoginAsync()
+    {
+        if (UserSignedIn || !CloudflareAccess.AppliesTo(Api.BaseUri)) return Task.CompletedTask;
+        if (AccessLogin.SavedToken() is { } token)
+        {
+            _userAccess = CloudflareAccess.FromUserToken(token);
+            RebuildApi();
+        }
+        return Task.CompletedTask;
+    }
+
+    async Task<bool> LoginAsync()
+    {
+        if (_loginCts != null) return false;
+        _loginCts = new CancellationTokenSource();
+        UpdateLoginButton();
+        try
+        {
+            var cts = _loginCts;
+            var token = await Task.Run(() => AccessLogin.LoginAsync(t => BeginInvokeSafe(() => _health.Text = t), cts.Token));
+            _userAccess = CloudflareAccess.FromUserToken(token);
+            RebuildApi();
+            _health.Text = $"✅ Cloudflare Access 로그인됨: {_userAccess.Email}";
+            await Task.WhenAll(CheckHealthAsync(), LoadServerVoicesAsync());
+            return true;
+        }
+        catch (OperationCanceledException) { _health.Text = "등록을 취소했습니다."; return false; }
+        catch (Exception ex) { _health.Text = "❌ " + ex.Message; return false; }
+        finally
+        {
+            _loginCts?.Dispose();
+            _loginCts = null;
+            UpdateLoginButton();
+        }
+    }
+
+    /// <summary>
+    /// Before a server-mode start: true when credentials are in place. Without any, offers the browser sign-in;
+    /// declining keeps the direction stopped (the server would refuse it anyway).
+    /// </summary>
+    public async Task<bool> EnsureServerAuthAsync()
+    {
+        if (LocalMode || !CloudflareAccess.AppliesTo(Api.BaseUri)) return true;
+        if (UserSignedIn || (_userAccess == null && Api.Access != null)) return true;
+        await RestoreLoginAsync();
+        if (UserSignedIn) return true;
+        if (CloudflareAccess.LoadServiceToken() != null) { RebuildApi(); return true; }
+        if (_loginCts != null) { _health.Text = "브라우저에서 로그인을 마친 뒤 다시 시작하세요."; return false; }
+        if (MessageBox.Show(this, "서버를 쓰려면 등록(Cloudflare Access 로그인)이 필요합니다.\n브라우저를 열어 로그인할까요?", "등록",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return false;
+        return await LoginAsync();
     }
 
     async void OnEngineModeChanged()
@@ -181,7 +293,11 @@ public sealed class MainForm : Form, IPipelineHost
         UpdateServerControls();
         foreach (var p in Panels) p.OnEngineChanged();
         if (LocalMode) await OnShownAsync();
-        else await Task.WhenAll(CheckHealthAsync(), LoadServerVoicesAsync());
+        else
+        {
+            await RestoreLoginAsync();
+            await Task.WhenAll(CheckHealthAsync(), LoadServerVoicesAsync());
+        }
     }
 
     void UpdateServerControls()
@@ -239,7 +355,7 @@ public sealed class MainForm : Form, IPipelineHost
             return;
         }
         _settings.ServerUrl = url;
-        Api = new ServerApi(url);
+        RebuildApi();
         SaveSettings();
     }
 

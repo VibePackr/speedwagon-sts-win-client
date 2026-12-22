@@ -49,6 +49,23 @@ Ryzen 5 7430U (6코어, 외장 GPU 없음) 측정, 약 4초 발화 기준:
   - 번역(llama.cpp)은 이 GPU에서 CPU보다 느려 CPU를 사용합니다. small은 CPU가 더 빠릅니다.
 - 로컬 음성은 Supertonic 스타일 F1–F5(여성), M1–M5(남성)이며 영어·한국어 모두 같은 목소리로 합성됩니다.
 
+### 서버 인증 (Cloudflare Access)
+서버(`speedwagon-sts.catswords.net`)는 Cloudflare Access로 보호됩니다. 서버 모드에서는 모든 HTTP 요청(`/health`, `/api/voices`, `/api/tts/preview`)과
+`/ws` WebSocket 연결 요청에 Access 인증 정보를 붙입니다. Access 앱 설정은 바꿀 필요가 없습니다.
+
+- **🔑 등록:** 기본 브라우저로 Access 로그인 페이지를 엽니다(일회용 PIN, Microsoft Entra ID 등).
+  `cloudflared access login`과 같은 방식을 별도 프로그램 없이 앱이 HTTPS만으로 처리합니다: 일회용 X25519 공개 키를 담아 브라우저로
+  `/cdn-cgi/access/cli`를 열고, 로그인이 끝나면 Cloudflare 전달 서비스(`login.cloudflareaccess.org`)에서 그 키로만 열 수 있게 봉인된(NaCl box)
+  토큰을 받아옵니다. 받은 토큰은 `cf-access-token` 헤더로 보내고, 만료(세션 시간 24시간)까지 Windows 자격 증명 관리자에 보관해
+  그동안은 다시 실행해도 브라우저 없이 로그인됩니다.
+  인증 없이 서버 모드로 통역을 시작하면 먼저 로그인을 권합니다. 로그인하면 버튼에 이메일이 표시됩니다.
+- **▾ 메뉴:** 다시 등록, 등록 해제(저장된 토큰 삭제), **서비스 토큰 (자동화용)**:
+  `CF-Access-Client-Id` / `CF-Access-Client-Secret`을 Windows 자격 증명 관리자에 저장(`settings.json`·진단 폴더에는 남지 않음)하거나
+  환경 변수 `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`을 씁니다. 유효한 사용자 로그인이 있으면 그쪽이 우선합니다.
+- 인증 정보는 https/wss로 `speedwagon-sts.catswords.net`에만 보내고 다른 호스트로는 보내지 않습니다. 리다이렉트는 따라가지 않습니다(WebSocket 포함).
+- 오류: `*.cloudflareaccess.com`으로의 **302**(로그인 안 됨)는 "Cloudflare Access 인증 필요", **401/403**과 WebSocket **1008** 종료
+  (로그인 만료, 허용되지 않은 계정, 틀린 토큰)는 "Cloudflare Access 인증 실패"로, 해야 할 일과 함께 표시합니다.
+
 ### 전체 대화 탭
 
 맨 앞의 **전체 대화** 탭은 모든 통역 방향의 인식·번역을 한 표에 시간 순으로 보여 줍니다. 방향마다 색이 정해져 있어
@@ -208,12 +225,14 @@ src/SpeedwagonSts.Client/
   Core/InterpreterPipeline.cs   캡처 → 엔진 → 재생을 묶는 통역 방향 하나
   Core/DiagnosticsRecorder.cs   진단 기록
   Core/ServerApi.cs             /health, /api/voices, /api/tts/preview
+  Core/CloudflareAccess.cs      Cloudflare Access 인증 정보 (사용자 토큰 / 서비스 토큰, 헤더, 인증 오류)
+  Core/AccessLogin.cs           Cloudflare Access 브라우저 로그인 (cloudflared의 전달 방식을 cloudflared 없이)
   Core/Settings.cs              설정 모델과 기본 구성
   Core/Audio/Pcm16kFramer.cs    임의 포맷 → 16 kHz mono PCM16 프레임 (WDL 리샘플러)
   Core/Audio/CaptureSources.cs  WASAPI 캡처 / 루프백 / 프로세스 루프백
   Core/Audio/ClipPlayer.cs      장치별 FIFO 클립 재생
   Core/Audio/AudioDeviceCatalog.cs  장치·앱 목록, VB-CABLE 감지
-  UI/MainForm.cs, UI/PipelinePanel.cs, UI/ConversationView.cs, UI/LocalEngineForm.cs
+  UI/MainForm.cs, UI/PipelinePanel.cs, UI/ConversationView.cs, UI/LocalEngineForm.cs, UI/ServerAuthForm.cs
 ```
 
 ## 라이선스
@@ -233,6 +252,7 @@ Copyright © 2026 Catswords OSS, Namhyeon Go
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | 로컬 엔진 설치 시 내려받음 |
 | Whisper 모델 (small, large-v3-turbo) | MIT | 로컬 엔진 설치 시 내려받음 |
 | [CrispASR](https://github.com/CrispStrobe/CrispASR) | MIT | 로컬 엔진 설치 시 내려받음 |
+| [NaCl.Net](https://github.com/somdoron/NaCl.net) | MPL-2.0 | NuGet (Cloudflare가 봉인해 보낸 로그인 토큰 열기) |
 | [Cohere Transcribe 2 GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) (Cohere) | Apache-2.0 | 로컬 엔진 설치 시 내려받음 |
 | Hy-MT3 1.8B (Tencent) | Apache-2.0 | 로컬 엔진 설치 시 내려받음 |
 | Supertonic 코드 / TTS 모델 (Supertone) | MIT / OpenRAIL-M | 로컬 엔진 설치 시 내려받음 |

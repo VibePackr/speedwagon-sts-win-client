@@ -16,6 +16,8 @@ public interface IPipelineHost
     float LocalMaxSpeed { get; }
     Task<byte[]> PreviewAsync(string lang, string voice, string text);
     void SaveSettings();
+    /// <summary>Server mode: make sure Cloudflare Access credentials exist (may open the browser sign-in).</summary>
+    Task<bool> EnsureServerAuthAsync();
 }
 
 sealed record ComboItem(string Text, object? Value)
@@ -576,6 +578,8 @@ public sealed class PipelinePanel : UserControl
         if (IsRunning || _transitioning) return;
         ReadUi();
         if (!ConfirmRouting()) return;
+        if (!await _host.EnsureServerAuthAsync()) return;
+        if (IsRunning || _transitioning) return;
 
         _transitioning = true;
         SetRunningUi(true);

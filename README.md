@@ -54,6 +54,23 @@ Measured on a Ryzen 5 7430U (6 cores, no discrete GPU), for an utterance of abou
   - Translation (llama.cpp) is slower than the CPU on this GPU, so it stays on the CPU. small is also faster on the CPU.
 - Local voices are the Supertonic styles F1–F5 (female) and M1–M5 (male); English and Korean are spoken by the same voice.
 
+### Server authentication (Cloudflare Access)
+The server (`speedwagon-sts.catswords.net`) sits behind Cloudflare Access. In server mode every HTTP request (`/health`, `/api/voices`,
+`/api/tts/preview`) and the WebSocket upgrade to `/ws` carry Access credentials. No change to the Access application is needed.
+
+- **🔑 등록 (Register):** opens the Access login page in the default browser (one-time PIN, Microsoft Entra ID, …).
+  It is the same flow as `cloudflared access login`, done by the app itself with HTTPS only (no extra program): the browser opens
+  `/cdn-cgi/access/cli` with a one-off X25519 public key, and after sign-in the app picks the token up from Cloudflare's transfer service
+  (`login.cloudflareaccess.org`), sealed for that key (NaCl box), so nobody else can read it. The application token is sent as the
+  `cf-access-token` header and kept in Windows Credential Manager until it expires (the app's session duration, 24 h), so restarts need no browser.
+  Starting a direction in server mode without credentials offers the sign-in first. The button shows the signed-in email.
+- **▾ menu:** 다시 등록 (sign in again), 등록 해제 (unregister: deletes the saved token), and **서비스 토큰 (자동화용)** (service token, for automation):
+  `CF-Access-Client-Id` / `CF-Access-Client-Secret`, kept in Windows Credential Manager (never in `settings.json` or diagnostics), or the environment
+  variables `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`. A valid user sign-in takes precedence.
+- Credentials are sent only to `speedwagon-sts.catswords.net` over https/wss, never to another host. Redirects are not followed, also on the WebSocket.
+- Errors: a **302** to `*.cloudflareaccess.com` (not signed in) shows "Cloudflare Access 인증 필요"; **401/403** or a WebSocket close with **1008**
+  (expired sign-in, account not allowed, wrong token) shows "Cloudflare Access 인증 실패", each with what to do.
+
 ### Conversation tab
 
 The first tab, **전체 대화** (Conversation), shows what every interpretation direction recognizes and translates in one table, in time order. Each direction has its own color
@@ -213,12 +230,14 @@ src/SpeedwagonSts.Client/
   Core/InterpreterPipeline.cs   One interpretation direction: capture → engine → playback
   Core/DiagnosticsRecorder.cs   Diagnostics recording
   Core/ServerApi.cs             /health, /api/voices, /api/tts/preview
+  Core/CloudflareAccess.cs      Cloudflare Access credentials (user token / service token, headers, auth errors)
+  Core/AccessLogin.cs           Browser sign-in to Cloudflare Access (cloudflared's transfer flow, without cloudflared)
   Core/Settings.cs              Settings model and default setup
   Core/Audio/Pcm16kFramer.cs    Any format → 16 kHz mono PCM16 frames (WDL resampler)
   Core/Audio/CaptureSources.cs  WASAPI capture / loopback / process loopback
   Core/Audio/ClipPlayer.cs      Per-device FIFO clip playback
   Core/Audio/AudioDeviceCatalog.cs  Device and app lists, VB-CABLE detection
-  UI/MainForm.cs, UI/PipelinePanel.cs, UI/ConversationView.cs, UI/LocalEngineForm.cs
+  UI/MainForm.cs, UI/PipelinePanel.cs, UI/ConversationView.cs, UI/LocalEngineForm.cs, UI/ServerAuthForm.cs
 ```
 
 ## License
@@ -240,6 +259,7 @@ Components used, and their licenses (not included in this repository):
 | [whisper.cpp](https://github.com/ggml-org/whisper.cpp), [llama.cpp](https://github.com/ggml-org/llama.cpp) | MIT | Downloaded when the local engine is installed |
 | Whisper models (small, large-v3-turbo) | MIT | Downloaded when the local engine is installed |
 | [CrispASR](https://github.com/CrispStrobe/CrispASR) | MIT | Downloaded when the local engine is installed |
+| [NaCl.Net](https://github.com/somdoron/NaCl.net) | MPL-2.0 | NuGet (opens the sign-in token sealed by Cloudflare) |
 | [Cohere Transcribe 2 GGUF](https://huggingface.co/cstr/cohere-transcribe-2.0-GGUF) (Cohere) | Apache-2.0 | Downloaded when the local engine is installed |
 | Hy-MT3 1.8B (Tencent) | Apache-2.0 | Downloaded when the local engine is installed |
 | Supertonic code / TTS models (Supertone) | MIT / OpenRAIL-M | Downloaded when the local engine is installed |

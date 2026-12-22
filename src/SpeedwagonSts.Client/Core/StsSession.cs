@@ -31,10 +31,18 @@ public sealed class StsSession : IStsSession
     long _lastReceive;
     TaskCompletionSource<int>? _doneTcs;
 
-    public StsSession(Uri uri, Func<JsonObject> configFactory)
+    readonly CloudflareAccess? _access;
+    /// <summary>
+    /// The upgrade goes through a handler that never follows redirects: ClientWebSocket's own handler follows
+    /// Cloudflare Access's 302 to the login page (and would take the request headers along).
+    /// </summary>
+    static readonly HttpMessageInvoker NoRedirect = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+
+    public StsSession(Uri uri, Func<JsonObject> configFactory, CloudflareAccess? access = null)
     {
         _uri = uri;
         _configFactory = configFactory;
+        _access = access;
     }
 
     public ConnectionState State { get; private set; } = ConnectionState.Stopped;
@@ -105,13 +113,16 @@ public sealed class StsSession : IStsSession
             bool reachedReady = false;
             using var ws = new ClientWebSocket();
             ws.Options.KeepAliveInterval = TimeSpan.FromSeconds(20);
+            // Service token on the upgrade request (only for the Access host); keep the HTTP status of a refused upgrade.
+            _access?.Apply(ws.Options, _uri);
+            ws.Options.CollectHttpResponseDetails = true;
             using var connCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             try
             {
                 using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     connectCts.CancelAfter(TimeSpan.FromSeconds(10));
-                    await ws.ConnectAsync(_uri, connectCts.Token).ConfigureAwait(false);
+                    await ws.ConnectAsync(_uri, NoRedirect, connectCts.Token).ConfigureAwait(false);
                 }
                 _ws = ws;
                 Interlocked.Exchange(ref _lastReceive, Environment.TickCount64);
@@ -130,6 +141,11 @@ public sealed class StsSession : IStsSession
                 try { await Task.WhenAll(recv, send, keep).ConfigureAwait(false); } catch { /* already reported */ }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
+            catch (Exception) when (ws.HttpStatusCode != 0 &&
+                CloudflareAccess.AuthFailure(ws.HttpStatusCode, Location(ws), _access) is { } authError)
+            {
+                RaiseLog("연결 실패: " + authError);
+            }
             catch (Exception ex)
             {
                 RaiseLog(ex.Message.Contains("530")
@@ -157,6 +173,10 @@ public sealed class StsSession : IStsSession
         SetState(ConnectionState.Stopped);
     }
 
+    static Uri? Location(ClientWebSocket ws) =>
+        ws.HttpResponseHeaders?.TryGetValue("Location", out var v) == true && v.FirstOrDefault() is { } loc &&
+        Uri.TryCreate(loc, UriKind.Absolute, out var u) ? u : null;
+
     async Task ReceiveLoopAsync(ClientWebSocket ws, Channel<Outgoing> channel, Action onReady, CancellationToken ct)
     {
         var buffer = new byte[64 * 1024];
@@ -171,7 +191,9 @@ public sealed class StsSession : IStsSession
                 r = await ws.ReceiveAsync(buffer, ct).ConfigureAwait(false);
                 if (r.MessageType == WebSocketMessageType.Close)
                 {
-                    RaiseLog($"서버가 연결을 닫았습니다: {r.CloseStatus} {r.CloseStatusDescription}");
+                    RaiseLog(r.CloseStatus == WebSocketCloseStatus.PolicyViolation
+                        ? CloudflareAccess.AuthClosed(_access)
+                        : $"서버가 연결을 닫았습니다: {r.CloseStatus} {r.CloseStatusDescription}");
                     return;
                 }
                 ms.Write(buffer, 0, r.Count);

@@ -45,15 +45,36 @@ public sealed class VoiceCatalog
 
 public sealed class ServerApi
 {
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    // Redirects are never followed: Cloudflare Access answers a missing / wrong token with a 302 to its login page,
+    // and the service-token headers must not travel to any other host.
+    static readonly HttpClient Http = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false })
+    {
+        Timeout = TimeSpan.FromSeconds(15),
+    };
     static readonly JsonSerializerOptions JsonOptions = new() { PropertyNameCaseInsensitive = true };
 
-    public ServerApi(string baseUrl)
+    public ServerApi(string baseUrl, CloudflareAccess? access = null)
     {
         BaseUri = new Uri(baseUrl.TrimEnd('/') + "/");
+        Access = access;
     }
 
     public Uri BaseUri { get; }
+    public CloudflareAccess? Access { get; }
+
+    /// <summary>GET with the Access headers; an Access rejection becomes a clear <see cref="AccessDeniedException"/>.</summary>
+    async Task<HttpResponseMessage> GetAsync(string path, CancellationToken ct)
+    {
+        using var req = new HttpRequestMessage(HttpMethod.Get, new Uri(BaseUri, path));
+        Access?.Apply(req);
+        var res = await Http.SendAsync(req, ct);
+        if (CloudflareAccess.AuthFailure(res.StatusCode, res.Headers.Location, Access) is { } msg)
+        {
+            res.Dispose();
+            throw new AccessDeniedException(msg);
+        }
+        return res;
+    }
 
     public Uri WebSocketUri
     {
@@ -68,7 +89,7 @@ public sealed class ServerApi
 
     public async Task<(bool Healthy, string Summary)> GetHealthAsync(CancellationToken ct = default)
     {
-        using var res = await Http.GetAsync(new Uri(BaseUri, "health"), ct);
+        using var res = await GetAsync("health", ct);
         var body = await res.Content.ReadAsStringAsync(ct);
         if ((int)res.StatusCode == 530 || body.Contains("1033"))
             return (false, "HTTP 530 · Cloudflare 터널 끊김 — 서버 워치독이 보통 30~60초 안에 복구합니다");
@@ -102,8 +123,9 @@ public sealed class ServerApi
 
     public async Task<VoiceCatalog> GetVoicesAsync(CancellationToken ct = default)
     {
-        var r = await Http.GetFromJsonAsync<VoicesResponse>(new Uri(BaseUri, "api/voices"), JsonOptions, ct)
-                ?? throw new InvalidDataException("빈 응답");
+        using var res = await GetAsync("api/voices", ct);
+        res.EnsureSuccessStatusCode();
+        var r = await res.Content.ReadFromJsonAsync<VoicesResponse>(JsonOptions, ct) ?? throw new InvalidDataException("빈 응답");
         return new VoiceCatalog
         {
             Voices = r.Voices ?? new(),
@@ -116,9 +138,12 @@ public sealed class ServerApi
     {
         var q = "api/tts/preview?voice=" + Uri.EscapeDataString(voice);
         if (!string.IsNullOrWhiteSpace(text)) q += "&text=" + Uri.EscapeDataString(text.Length > 300 ? text[..300] : text);
-        using var res = await Http.GetAsync(new Uri(BaseUri, q), ct);
+        using var res = await GetAsync(q, ct);
         if (!res.IsSuccessStatusCode)
             throw new HttpRequestException($"미리듣기 실패 (HTTP {(int)res.StatusCode}): {await res.Content.ReadAsStringAsync(ct)}");
         return await res.Content.ReadAsByteArrayAsync(ct);
     }
 }
+
+/// <summary>The server's Cloudflare Access rejected the request (no, wrong or revoked service token).</summary>
+public sealed class AccessDeniedException(string message) : Exception(message);
