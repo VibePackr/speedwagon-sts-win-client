@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
@@ -126,7 +127,7 @@ public sealed class StsSession : IStsSession
                 }
                 _ws = ws;
                 Interlocked.Exchange(ref _lastReceive, Environment.TickCount64);
-                RaiseLog($"연결됨: {_uri}");
+                RaiseLog(string.Format(Strings.LogConnected, _uri));
 
                 var recv = ReceiveLoopAsync(ws, channel, () => reachedReady = true, connCts.Token);
                 var send = SendLoopAsync(ws, channel, connCts.Token);
@@ -136,7 +137,7 @@ public sealed class StsSession : IStsSession
                 try { await first.ConfigureAwait(false); }
                 catch (Exception ex) when (!ct.IsCancellationRequested && ex is not OperationCanceledException)
                 {
-                    RaiseLog($"연결 끊김: {ex.Message}");
+                    RaiseLog(string.Format(Strings.LogDisconnected, ex.Message));
                 }
                 try { await Task.WhenAll(recv, send, keep).ConfigureAwait(false); } catch { /* already reported */ }
             }
@@ -144,13 +145,13 @@ public sealed class StsSession : IStsSession
             catch (Exception) when (ws.HttpStatusCode != 0 &&
                 CloudflareAccess.AuthFailure(ws.HttpStatusCode, Location(ws), _access) is { } authError)
             {
-                RaiseLog("연결 실패: " + authError);
+                RaiseLog(Strings.LogConnectFailedPrefix + authError);
             }
             catch (Exception ex)
             {
                 RaiseLog(ex.Message.Contains("530")
-                    ? "연결 실패: HTTP 530 (Cloudflare 터널 끊김) — 서버가 30~60초 안에 자동 복구합니다. 계속 재시도합니다."
-                    : $"연결 실패: {ex.Message}");
+                    ? Strings.LogConnectFailed530
+                    : string.Format(Strings.LogConnectFailed, ex.Message));
             }
             finally
             {
@@ -166,7 +167,7 @@ public sealed class StsSession : IStsSession
             var baseSeconds = Math.Min(15, Math.Pow(2, Math.Min(attempt - 1, 4)));
             var delay = TimeSpan.FromSeconds(baseSeconds * (0.8 + Random.Shared.NextDouble() * 0.4));
             SetState(ConnectionState.Reconnecting);
-            RaiseLog($"{delay.TotalSeconds:0.0}초 후 재연결합니다… (시도 {attempt})");
+            RaiseLog(string.Format(Strings.LogReconnectIn, delay.TotalSeconds, attempt));
             try { await Task.Delay(delay, ct).ConfigureAwait(false); }
             catch (OperationCanceledException) { break; }
         }
@@ -193,11 +194,11 @@ public sealed class StsSession : IStsSession
                 {
                     RaiseLog(r.CloseStatus == WebSocketCloseStatus.PolicyViolation
                         ? CloudflareAccess.AuthClosed(_access)
-                        : $"서버가 연결을 닫았습니다: {r.CloseStatus} {r.CloseStatusDescription}");
+                        : string.Format(Strings.LogServerClosed, r.CloseStatus, r.CloseStatusDescription));
                     return;
                 }
                 ms.Write(buffer, 0, r.Count);
-                if (ms.Length > MaxMessageBytes) throw new InvalidDataException("메시지가 16 MiB를 초과했습니다.");
+                if (ms.Length > MaxMessageBytes) throw new InvalidDataException(Strings.MessageTooLarge);
             } while (!r.EndOfMessage);
             Interlocked.Exchange(ref _lastReceive, Environment.TickCount64);
 
@@ -212,7 +213,7 @@ public sealed class StsSession : IStsSession
 
             JsonObject? msg;
             try { msg = JsonNode.Parse(ms.GetBuffer().AsSpan(0, (int)ms.Length)) as JsonObject; }
-            catch (JsonException ex) { RaiseLog($"잘못된 JSON 무시: {ex.Message}"); continue; }
+            catch (JsonException ex) { RaiseLog(string.Format(Strings.LogBadJson, ex.Message)); continue; }
             if (msg == null) continue;
 
             switch (msg.Str("type"))
@@ -225,14 +226,14 @@ public sealed class StsSession : IStsSession
                     _out = channel;
                     onReady();
                     SetState(ConnectionState.Ready);
-                    RaiseLog($"세션 준비됨 (session_id={SessionId})");
+                    RaiseLog(string.Format(Strings.LogSessionReady, SessionId));
                     break;
                 case "audio_meta":
                     if (msg["data"] is JsonNode data)
                     {
                         byte[] mp3;
                         try { mp3 = Convert.FromBase64String(data.GetValue<string>()); }
-                        catch (FormatException) { RaiseLog("audio_meta.data base64 디코드 실패"); break; }
+                        catch (FormatException) { RaiseLog(Strings.AudioMetaDecodeFailed); break; }
                         Safe(() => AudioReceived?.Invoke(msg, mp3));
                     }
                     else
@@ -268,7 +269,7 @@ public sealed class StsSession : IStsSession
         while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
         {
             if (Environment.TickCount64 - Interlocked.Read(ref _lastReceive) > DeadAfter.TotalMilliseconds)
-                throw new TimeoutException("서버 응답이 없습니다 (pong 미수신).");
+                throw new TimeoutException(Strings.ServerNoPong);
             channel.Writer.TryWrite(new Outgoing(ping, WebSocketMessageType.Text, false));
         }
     }
@@ -285,7 +286,7 @@ public sealed class StsSession : IStsSession
     void Safe(Action a)
     {
         try { a(); }
-        catch (Exception ex) { try { Log?.Invoke($"이벤트 처리 오류: {ex.Message}"); } catch { } }
+        catch (Exception ex) { try { Log?.Invoke(string.Format(Strings.LogEventError, ex.Message)); } catch { } }
     }
 
     public async ValueTask DisposeAsync()

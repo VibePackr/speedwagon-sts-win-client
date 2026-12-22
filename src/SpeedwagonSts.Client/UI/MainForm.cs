@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using SpeedwagonSts.Client.Core;
 using SpeedwagonSts.Client.Core.Local;
 
@@ -18,7 +19,7 @@ public sealed class MainForm : Form, IPipelineHost
     CancellationTokenSource? _loginCts;
     readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
     readonly ConversationView _conversation = new();
-    readonly TabPage _conversationPage = new("전체 대화");
+    readonly TabPage _conversationPage = new(Strings.ConversationTab);
     readonly ToolStripStatusLabel _health = new() { Text = "", Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     readonly ToolStripStatusLabel _cable = new();
     VoiceCatalog _serverVoices = VoiceCatalog.Fallback;
@@ -35,18 +36,18 @@ public sealed class MainForm : Form, IPipelineHost
     };
 
     static VoiceInfo LocalVoice(string id) =>
-        new(id, id, id[0] == 'M' ? "male" : "female", "", $"{id} · {(id[0] == 'M' ? "남성" : "여성")} {id[1]} (Supertonic)");
+        new(id, id, id[0] == 'M' ? "male" : "female", "", $"{id} · {(id[0] == 'M' ? Strings.Male : Strings.Female)} {id[1]} (Supertonic)");
 
     public MainForm()
     {
         _settings = AppSettings.Load();
         Api = new ServerApi(_settings.ServerUrl, CurrentAccess);
         _engine.Settings = _settings.Local;
-        _engine.Log += t => BeginInvokeSafe(() => _health.Text = "로컬 엔진: " + t);
+        _engine.Log += t => BeginInvokeSafe(() => _health.Text = Strings.LocalEngineLogPrefix + t);
 
-        Text = "Speedwagon STS — 실시간 영↔한 동시통역";
+        Text = Strings.AppTitle;
         Icon = Program.AppIcon;
-        Font = new Font("Malgun Gothic", 9f);
+        Font = new Font(UiCulture.FontFamily, 9f);
         Size = new Size(1280, 820);
         MinimumSize = new Size(1000, 640);
         StartPosition = FormStartPosition.CenterScreen;
@@ -58,15 +59,15 @@ public sealed class MainForm : Form, IPipelineHost
             b.Click += onClick;
             return b;
         }
-        _engineMode.Items.AddRange(new object[] { new ComboItem("로컬 (이 PC)", "local"), new ComboItem("서버", "server") });
+        _engineMode.Items.AddRange(new object[] { new ComboItem(Strings.EngineLocal, "local"), new ComboItem(Strings.EngineServer, "server") });
         _engineMode.SelectedIndex = LocalMode ? 0 : 1;
         _engineMode.SelectedIndexChanged += (_, _) => OnEngineModeChanged();
         _serverUrl.Text = _settings.ServerUrl;
         _serverUrl.Leave += (_, _) => ApplyServerUrl();
 
-        var serverLabel = new Label { Text = "서버", AutoSize = true, Margin = new Padding(12, 8, 3, 3) };
-        var health = Btn("상태 확인", async (_, _) => { ApplyServerUrl(); await CheckHealthAsync(); });
-        var voices = Btn("음성 목록 새로고침", async (_, _) => { ApplyServerUrl(); await LoadServerVoicesAsync(); });
+        var serverLabel = new Label { Text = Strings.Server, AutoSize = true, Margin = new Padding(12, 8, 3, 3) };
+        var health = Btn(Strings.CheckStatus, async (_, _) => { ApplyServerUrl(); await CheckHealthAsync(); });
+        var voices = Btn(Strings.RefreshVoices, async (_, _) => { ApplyServerUrl(); await LoadServerVoicesAsync(); });
         // Cloudflare Access sign-in in the default browser (AccessLogin); ▾ has log out and the service token for automation.
         _login.Click += async (_, _) =>
         {
@@ -74,8 +75,8 @@ public sealed class MainForm : Form, IPipelineHost
             if (UserSignedIn) _loginMenu.Show(_login, new Point(0, _login.Height));
             else await LoginAsync();
         };
-        _loginMenu.Items.Add("다시 등록 (브라우저 로그인)", null, async (_, _) => await LoginAsync());
-        var logout = _loginMenu.Items.Add("등록 해제", null, async (_, _) =>
+        _loginMenu.Items.Add(Strings.RegisterAgain, null, async (_, _) => await LoginAsync());
+        var logout = _loginMenu.Items.Add(Strings.Unregister, null, async (_, _) =>
         {
             AccessLogin.Logout();
             _userAccess = null;
@@ -83,7 +84,7 @@ public sealed class MainForm : Form, IPipelineHost
             await CheckHealthAsync();
         });
         _loginMenu.Items.Add(new ToolStripSeparator());
-        _loginMenu.Items.Add("서비스 토큰 (자동화용)…", null, async (_, _) =>
+        _loginMenu.Items.Add(Strings.ServiceTokenMenu, null, async (_, _) =>
         {
             ApplyServerUrl();
             using var dlg = new ServerAuthForm(_settings.ServerUrl);
@@ -99,24 +100,25 @@ public sealed class MainForm : Form, IPipelineHost
         UpdateLoginButton();
         _serverControls = new Control[] { serverLabel, _serverUrl, _login, loginMore, health, voices };
 
-        top.Controls.Add(new Label { Text = "엔진", AutoSize = true, Margin = new Padding(3, 8, 3, 3) });
+        top.Controls.Add(new Label { Text = Strings.Engine, AutoSize = true, Margin = new Padding(3, 8, 3, 3) });
         top.Controls.Add(_engineMode);
-        top.Controls.Add(Btn("로컬 엔진…", async (_, _) => await ShowLocalEngineDialogAsync()));
+        top.Controls.Add(Btn(Strings.LocalEngineButton, async (_, _) => await ShowLocalEngineDialogAsync()));
         top.Controls.AddRange(_serverControls);
         top.Controls.Add(new Label { Width = 12 });
-        top.Controls.Add(Btn("장치 새로고침", (_, _) => { foreach (var p in Panels) if (!p.IsRunning) p.RefreshDevices(); UpdateCableStatus(); }));
-        top.Controls.Add(Btn("＋ 통역 방향 추가", (_, _) => AddPipeline(new PipelineSettings { Name = $"통역 {Panels.Count() + 1}" }, select: true)));
-        top.Controls.Add(Btn("선택 방향 삭제", (_, _) => RemoveSelected()));
-        top.Controls.Add(Btn("▶ 모두 시작", async (_, _) =>
+        top.Controls.Add(Btn(Strings.RefreshDevices, (_, _) => { foreach (var p in Panels) if (!p.IsRunning) p.RefreshDevices(); UpdateCableStatus(); }));
+        top.Controls.Add(Btn(Strings.AddDirection, (_, _) => AddPipeline(new PipelineSettings { Name = string.Format(Strings.NewDirectionName, Panels.Count() + 1) }, select: true)));
+        top.Controls.Add(Btn(Strings.RemoveSelectedDirection, (_, _) => RemoveSelected()));
+        top.Controls.Add(Btn(Strings.StartAll, async (_, _) =>
         {
             _tabs.SelectedTab = _conversationPage; // follow the whole conversation while it runs
             foreach (var p in Panels.ToList()) await p.StartAsync();
         }));
-        top.Controls.Add(Btn("■ 모두 중지", async (_, _) => await Task.WhenAll(Panels.Select(p => p.StopAsync(graceful: true)))));
+        top.Controls.Add(Btn(Strings.StopAll, async (_, _) => await Task.WhenAll(Panels.Select(p => p.StopAsync(graceful: true)))));
 
         var status = new StatusStrip();
         status.Items.Add(_health);
         status.Items.Add(_cable);
+        status.Items.Add(BuildLanguageMenu());
 
         Controls.Add(_tabs);
         Controls.Add(top);
@@ -181,7 +183,7 @@ public sealed class MainForm : Form, IPipelineHost
         }
         if (!LocalEngineCatalog.IsInstalled(_settings.Local))
         {
-            _health.Text = "⚠ 로컬 엔진이 설치되지 않았습니다 — \"로컬 엔진…\"에서 설치하세요.";
+            _health.Text = Strings.LocalEngineNotInstalledStatus;
             await ShowLocalEngineDialogAsync();
             return;
         }
@@ -192,13 +194,13 @@ public sealed class MainForm : Form, IPipelineHost
     async Task WarmUpLocalAsync()
     {
         if (!LocalMode || !LocalEngineCatalog.IsInstalled(_settings.Local)) return;
-        _health.Text = "로컬 엔진 로딩 중…";
+        _health.Text = Strings.LocalEngineLoading;
         try
         {
             await Task.Run(() => _engine.EnsureStartedAsync(Panels.Max(p => p.Settings.MaxChunkMs)));
-            if (LocalMode) _health.Text = $"✅ 로컬 엔진 준비됨 — {_engine.Description}"; // the user may have switched to the server meanwhile
+            if (LocalMode) _health.Text = string.Format(Strings.LocalEngineReady, _engine.Description); // the user may have switched to the server meanwhile
         }
-        catch (Exception ex) { if (LocalMode) _health.Text = "❌ 로컬 엔진 시작 실패: " + ex.Message; }
+        catch (Exception ex) { if (LocalMode) _health.Text = Strings.LocalEngineStartFailedStatus + ex.Message; }
     }
 
     async Task ShowLocalEngineDialogAsync()
@@ -210,7 +212,7 @@ public sealed class MainForm : Form, IPipelineHost
         _engine.Settings = edited;
         SaveSettings();
         if (changed && Panels.Any(p => p.IsRunning))
-            MessageBox.Show(this, "모델 변경은 통역을 다시 시작하면 적용됩니다.", "로컬 엔진", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, Strings.ModelChangeAppliesOnRestart, Strings.LocalEngine, MessageBoxButtons.OK, MessageBoxIcon.Information);
         else if (LocalMode) await WarmUpLocalAsync();
     }
 
@@ -227,12 +229,12 @@ public sealed class MainForm : Form, IPipelineHost
 
     void UpdateLoginButton()
     {
-        _login.Text = _loginCts != null ? "⏳ 등록 취소"
-            : UserSignedIn ? $"✅ {_userAccess!.Email ?? "로그인됨"}"
-            : CloudflareAccess.LoadServiceToken() != null ? "🔑 등록 (서비스 토큰 사용 중)"
-            : "🔑 등록";
+        _login.Text = _loginCts != null ? Strings.CancelRegistration
+            : UserSignedIn ? $"✅ {_userAccess!.Email ?? Strings.SignedIn}"
+            : CloudflareAccess.LoadServiceToken() != null ? Strings.RegisterUsingServiceToken
+            : Strings.Register;
         var exp = _userAccess?.Expires?.ToLocalTime();
-        _loginTip.SetToolTip(_login, UserSignedIn ? $"Cloudflare Access 로그인 · {exp:M월 d일 HH:mm}까지" : "브라우저에서 Cloudflare Access에 로그인합니다");
+        _loginTip.SetToolTip(_login, UserSignedIn ? string.Format(System.Globalization.CultureInfo.CurrentUICulture, Strings.AccessSignedInUntil, exp) : Strings.AccessSignInTooltip);
     }
 
     /// <summary>Pick up a saved, unexpired sign-in (no browser), e.g. from an earlier run today.</summary>
@@ -258,11 +260,11 @@ public sealed class MainForm : Form, IPipelineHost
             var token = await Task.Run(() => AccessLogin.LoginAsync(t => BeginInvokeSafe(() => _health.Text = t), cts.Token));
             _userAccess = CloudflareAccess.FromUserToken(token);
             RebuildApi();
-            _health.Text = $"✅ Cloudflare Access 로그인됨: {_userAccess.Email}";
+            _health.Text = string.Format(Strings.LogAccessSignedIn, _userAccess.Email);
             await Task.WhenAll(CheckHealthAsync(), LoadServerVoicesAsync());
             return true;
         }
-        catch (OperationCanceledException) { _health.Text = "등록을 취소했습니다."; return false; }
+        catch (OperationCanceledException) { _health.Text = Strings.RegistrationCancelled; return false; }
         catch (Exception ex) { _health.Text = "❌ " + ex.Message; return false; }
         finally
         {
@@ -283,8 +285,8 @@ public sealed class MainForm : Form, IPipelineHost
         await RestoreLoginAsync();
         if (UserSignedIn) return true;
         if (CloudflareAccess.LoadServiceToken() != null) { RebuildApi(); return true; }
-        if (_loginCts != null) { _health.Text = "브라우저에서 로그인을 마친 뒤 다시 시작하세요."; return false; }
-        if (MessageBox.Show(this, "서버를 쓰려면 등록(Cloudflare Access 로그인)이 필요합니다.\n브라우저를 열어 로그인할까요?", "등록",
+        if (_loginCts != null) { _health.Text = Strings.FinishSignInThenStart; return false; }
+        if (MessageBox.Show(this, Strings.RegisterConfirm, Strings.RegisterTitle,
                 MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return false;
         return await LoginAsync();
     }
@@ -295,7 +297,7 @@ public sealed class MainForm : Form, IPipelineHost
         if (mode == _settings.EngineMode) return;
         if (Panels.Any(p => p.IsRunning))
         {
-            MessageBox.Show(this, "엔진을 바꾸려면 먼저 모든 통역을 중지하세요.", "엔진", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, Strings.StopAllBeforeEngineChange, Strings.Engine, MessageBoxButtons.OK, MessageBoxIcon.Information);
             _engineMode.SelectedIndex = LocalMode ? 0 : 1;
             return;
         }
@@ -339,16 +341,16 @@ public sealed class MainForm : Form, IPipelineHost
     {
         if (_tabs.SelectedTab is not { } page || page.Controls.Count == 0 || page.Controls[0] is not PipelinePanel panel)
         {
-            MessageBox.Show(this, "삭제할 통역 방향의 탭을 먼저 선택하세요.", "삭제", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, Strings.SelectTabToRemove, Strings.Remove, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (panel.IsRunning)
         {
-            MessageBox.Show(this, "실행 중인 통역 방향은 먼저 중지하세요.", "삭제", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, Strings.StopDirectionFirst, Strings.Remove, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         if (Panels.Count() <= 1) return;
-        if (MessageBox.Show(this, $"'{panel.Settings.Name}'을(를) 삭제할까요?", "삭제", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        if (MessageBox.Show(this, string.Format(Strings.RemoveDirectionConfirm, panel.Settings.Name), Strings.Remove, MessageBoxButtons.YesNo) != DialogResult.Yes) return;
         _conversation.Unregister(panel);
         _tabs.TabPages.Remove(page);
         page.Dispose();
@@ -361,7 +363,7 @@ public sealed class MainForm : Form, IPipelineHost
         if (url == _settings.ServerUrl.TrimEnd('/')) return;
         if (!Uri.TryCreate(url, UriKind.Absolute, out var u) || (u.Scheme != "https" && u.Scheme != "http"))
         {
-            MessageBox.Show(this, "http(s):// 로 시작하는 서버 주소를 입력하세요.", "서버 주소", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, Strings.EnterServerUrl, Strings.ServerAddress, MessageBoxButtons.OK, MessageBoxIcon.Warning);
             _serverUrl.Text = _settings.ServerUrl;
             return;
         }
@@ -372,13 +374,13 @@ public sealed class MainForm : Form, IPipelineHost
 
     async Task CheckHealthAsync()
     {
-        _health.Text = "서버 상태 확인 중…";
+        _health.Text = Strings.CheckingServer;
         try
         {
             var (ok, summary) = await Api.GetHealthAsync();
             _health.Text = (ok ? "✅ " : "⚠ ") + summary;
         }
-        catch (Exception ex) { _health.Text = "❌ 서버 연결 실패: " + ex.Message; }
+        catch (Exception ex) { _health.Text = Strings.ServerConnectFailed + ex.Message; }
     }
 
     async Task LoadServerVoicesAsync()
@@ -388,19 +390,45 @@ public sealed class MainForm : Form, IPipelineHost
             _serverVoices = await Api.GetVoicesAsync();
             if (!LocalMode) foreach (var p in Panels) p.ReloadVoices();
         }
-        catch (Exception ex) { _health.Text = "음성 목록을 불러오지 못했습니다 (기본 목록 사용): " + ex.Message; }
+        catch (Exception ex) { _health.Text = Strings.VoicesLoadFailed + ex.Message; }
     }
 
     void UpdateCableStatus()
     {
         var cable = AudioDeviceCatalog.FindVirtualCableInput();
-        _cable.Text = cable != null ? $"🔌 가상 케이블: {cable.Name}" : "가상 케이블 없음 (VB-Audio Virtual Cable 설치 시 회의 앱으로 통역 음성 송출 가능)";
+        _cable.Text = cable != null ? string.Format(Strings.VirtualCableFound, cable.Name) : Strings.NoVirtualCable;
     }
 
     void BeginInvokeSafe(Action a)
     {
         if (IsDisposed || !IsHandleCreated) return;
         try { BeginInvoke(a); } catch (ObjectDisposedException) { } catch (InvalidOperationException) { }
+    }
+
+    /// <summary>🌐 on the status bar: Windows setting / English / 한국어. Applies after a restart.</summary>
+    ToolStripDropDownButton BuildLanguageMenu()
+    {
+        var current = UiCulture.Languages.FirstOrDefault(l => l.Code == _settings.UiLanguage).Name ?? Strings.UiLanguageSystem;
+        var menu = new ToolStripDropDownButton("🌐 " + current) { ToolTipText = Strings.UiLanguageTitle };
+        void Add(string code, string name)
+        {
+            var item = new ToolStripMenuItem(name) { Checked = _settings.UiLanguage == code };
+            item.Click += (_, _) =>
+            {
+                if (_settings.UiLanguage == code) return;
+                _settings.UiLanguage = code;
+                SaveSettings();
+                foreach (ToolStripMenuItem i in menu.DropDownItems) i.Checked = i == item;
+                if (Panels.Any(p => p.IsRunning))
+                    MessageBox.Show(this, Strings.UiLanguageNextStart, Strings.UiLanguageTitle);
+                else if (MessageBox.Show(this, Strings.UiLanguageRestart, Strings.UiLanguageTitle, MessageBoxButtons.YesNo) == DialogResult.Yes)
+                    Application.Restart();
+            };
+            menu.DropDownItems.Add(item);
+        }
+        Add("", Strings.UiLanguageSystem);
+        foreach (var (code, name) in UiCulture.Languages) Add(code, name);
+        return menu;
     }
 
     async void OnFormClosing(object? sender, FormClosingEventArgs e)

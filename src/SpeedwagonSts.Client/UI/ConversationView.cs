@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 namespace SpeedwagonSts.Client.UI;
 
 /// <summary>
@@ -23,15 +24,15 @@ public sealed class ConversationView : UserControl
     readonly Dictionary<PipelinePanel, int> _colorOf = new();
     readonly Dictionary<PipelinePanel.Record, DataGridViewRow> _rows = new(ReferenceEqualityComparer.Instance);
     readonly FlowLayoutPanel _legend = new() { AutoSize = true, Dock = DockStyle.Fill, WrapContents = true, Margin = new Padding(0) };
-    readonly CheckBox _follow = new() { Text = "새 내용 따라가기", Checked = true, AutoSize = true, Margin = new Padding(12, 7, 3, 3) };
-    readonly Button _export = new() { Text = "전체 CSV 저장…", AutoSize = true };
+    readonly CheckBox _follow = new() { Text = Strings.FollowNewLines, Checked = true, AutoSize = true, Margin = new Padding(12, 7, 3, 3) };
+    readonly Button _export = new() { Text = Strings.SaveAllCsv, AutoSize = true };
     readonly DataGridView _grid = new()
     {
         Dock = DockStyle.Fill, ReadOnly = true, AllowUserToAddRows = false, AllowUserToDeleteRows = false,
         AllowUserToResizeRows = false, RowHeadersVisible = false, SelectionMode = DataGridViewSelectionMode.FullRowSelect,
         AutoSizeRowsMode = DataGridViewAutoSizeRowsMode.AllCells, BackgroundColor = SystemColors.Window,
         BorderStyle = BorderStyle.None, CellBorderStyle = DataGridViewCellBorderStyle.SingleHorizontal,
-        Font = new Font("Malgun Gothic", 11f),
+        Font = new Font(UiCulture.TranscriptFontFamily, 11f),
     };
 
     /// <summary>The user double-clicked a row: show that direction's own tab.</summary>
@@ -44,21 +45,21 @@ public sealed class ConversationView : UserControl
         {
             Name = name, HeaderText = header, Width = width, AutoSizeMode = mode, SortMode = DataGridViewColumnSortMode.NotSortable, FillWeight = fill,
         };
-        _grid.Columns.Add(Col("time", "시각", 76, DataGridViewAutoSizeColumnMode.None));
-        _grid.Columns.Add(Col("dir", "방향", 130, DataGridViewAutoSizeColumnMode.None));
-        _grid.Columns.Add(Col("src", "원문", 100, DataGridViewAutoSizeColumnMode.Fill));
-        _grid.Columns.Add(Col("dst", "번역", 100, DataGridViewAutoSizeColumnMode.Fill));
-        _grid.Columns.Add(Col("status", "상태", 150, DataGridViewAutoSizeColumnMode.None));
+        _grid.Columns.Add(Col("time", Strings.ColTime, 76, DataGridViewAutoSizeColumnMode.None));
+        _grid.Columns.Add(Col("dir", Strings.ColDirection, 130, DataGridViewAutoSizeColumnMode.None));
+        _grid.Columns.Add(Col("src", Strings.ColSource, 100, DataGridViewAutoSizeColumnMode.Fill));
+        _grid.Columns.Add(Col("dst", Strings.ColTranslation, 100, DataGridViewAutoSizeColumnMode.Fill));
+        _grid.Columns.Add(Col("status", Strings.ColStatus, 150, DataGridViewAutoSizeColumnMode.None));
         _grid.Columns["src"]!.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
         _grid.Columns["dst"]!.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
-        _grid.Columns["dst"]!.DefaultCellStyle.Font = new Font("Malgun Gothic", 11f, FontStyle.Bold);
-        _grid.Columns["status"]!.DefaultCellStyle.Font = new Font("Malgun Gothic", 8.5f);
+        _grid.Columns["dst"]!.DefaultCellStyle.Font = new Font(UiCulture.TranscriptFontFamily, 11f, FontStyle.Bold);
+        _grid.Columns["status"]!.DefaultCellStyle.Font = new Font(UiCulture.FontFamily, 8.5f);
         _grid.Columns["status"]!.DefaultCellStyle.WrapMode = DataGridViewTriState.True;
         _grid.Columns["time"]!.DefaultCellStyle.ForeColor = SystemColors.GrayText;
-        _grid.Columns["dir"]!.DefaultCellStyle.Font = new Font("Malgun Gothic", 9f, FontStyle.Bold);
+        _grid.Columns["dir"]!.DefaultCellStyle.Font = new Font(UiCulture.FontFamily, 9f, FontStyle.Bold);
         _grid.Columns["dir"]!.DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
         _grid.DefaultCellStyle.Padding = new Padding(2, 4, 2, 4);
-        _grid.ColumnHeadersDefaultCellStyle.Font = new Font("Malgun Gothic", 9f);
+        _grid.ColumnHeadersDefaultCellStyle.Font = new Font(UiCulture.FontFamily, 9f);
         _grid.ColumnHeadersHeightSizeMode = DataGridViewColumnHeadersHeightSizeMode.AutoSize;
         _grid.EnableHeadersVisualStyles = true;
         _grid.DataBindingComplete += (_, _) => _grid.ClearSelection();
@@ -79,7 +80,7 @@ public sealed class ConversationView : UserControl
         var hint = new Label
         {
             Dock = DockStyle.Bottom, AutoSize = false, Height = 22, Padding = new Padding(6, 3, 0, 0), ForeColor = SystemColors.GrayText,
-            Text = "모든 통역 방향의 인식·번역이 시간 순으로 표시됩니다. 행을 두 번 누르면 그 방향의 탭으로 이동합니다 (오인식 표시·음성 재생은 그 탭에서).",
+            Text = Strings.ConversationHint,
         };
         Controls.Add(_grid);
         Controls.Add(top);
@@ -134,7 +135,7 @@ public sealed class ConversationView : UserControl
             _legend.Controls.Add(new Label
             {
                 Text = "  " + p.Settings.Name + "  ", AutoSize = true, BackColor = badge, ForeColor = Color.White,
-                Font = new Font("Malgun Gothic", 9.5f, FontStyle.Bold), Padding = new Padding(4, 4, 4, 4), Margin = new Padding(3, 3, 6, 3),
+                Font = new Font(UiCulture.FontFamily, 9.5f, FontStyle.Bold), Padding = new Padding(4, 4, 4, 4), Margin = new Padding(3, 3, 6, 3),
             });
         }
         _legend.ResumeLayout();
@@ -199,30 +200,30 @@ public sealed class ConversationView : UserControl
         var all = _panels.SelectMany(p => p.Records.Select(r => (Panel: p, Rec: r))).OrderBy(x => x.Rec.Time).ToList();
         if (all.Count == 0)
         {
-            MessageBox.Show(this, "아직 인식된 내용이 없습니다.", "CSV 저장", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, Strings.NothingRecognizedYet, Strings.CsvSaveTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
         using var dlg = new SaveFileDialog
         {
-            Title = "전체 대화 CSV로 저장",
-            Filter = "CSV 파일 (*.csv)|*.csv",
-            FileName = $"통역기록_전체_{all[0].Rec.Time:yyyyMMdd-HHmm}.csv",
+            Title = Strings.SaveConversationCsvTitle,
+            Filter = Strings.CsvFilter,
+            FileName = string.Format(Strings.CsvFileNameAll, all[0].Rec.Time),
             InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments),
         };
         if (dlg.ShowDialog(this) != DialogResult.OK) return;
         var sb = new System.Text.StringBuilder();
-        sb.AppendLine("날짜,시각,방향,번호,언어,원문,번역,상태");
+        sb.AppendLine(Strings.CsvHeaderAll);
         foreach (var (p, r) in all)
             sb.AppendLine(string.Join(",", r.Time.ToString("yyyy-MM-dd"), r.Time.ToString("HH:mm:ss"), PipelinePanel.Q(p.Settings.Name),
                 PipelinePanel.Q(r.No), PipelinePanel.Q(r.Lang), PipelinePanel.Q(r.Src), PipelinePanel.Q(r.Dst), PipelinePanel.Q(r.Status.Replace("\n", " / "))));
         try
         {
             File.WriteAllText(dlg.FileName, sb.ToString(), new System.Text.UTF8Encoding(true));
-            MessageBox.Show(this, $"{all.Count}건을 저장했습니다.\n{dlg.FileName}", "CSV 저장", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            MessageBox.Show(this, string.Format(Strings.CsvSavedAll, all.Count, dlg.FileName), Strings.CsvSaveTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
         }
         catch (Exception ex)
         {
-            MessageBox.Show(this, "저장하지 못했습니다: " + ex.Message, "CSV 저장", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(this, Strings.SaveFailedPrefix + ex.Message, Strings.CsvSaveTitle, MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 }

@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Text.Json.Nodes;
 using NAudio.CoreAudioApi;
 
@@ -57,12 +58,12 @@ public sealed class InterpreterPipeline : IAsyncDisposable
             await Task.Run(OpenPlayers);
             // Create WASAPI objects on an MTA thread-pool thread, not the STA UI thread.
             _source = await Task.Run(() => CaptureSourceFactory.CreateAsync(_settings));
-            RaiseLog($"입력: {_source.Description} ({_source.WaveFormat})");
+            RaiseLog(string.Format(Strings.LogInput, _source.Description, _source.WaveFormat));
 
             _framer = new Pcm16kFramer(_source.WaveFormat);
             _framer.FrameReady += OnFrame;
             _source.DataAvailable += (buf, n) => _framer.Write(buf, 0, n);
-            _source.Stopped += ex => { if (ex != null) RaiseLog($"입력 장치 중지됨: {ex.Message}"); };
+            _source.Stopped += ex => { if (ex != null) RaiseLog(string.Format(Strings.LogInputStopped, ex.Message)); };
 
             _session = _sessionFactory(() => _settings);
             _session.Log += RaiseLog;
@@ -90,19 +91,19 @@ public sealed class InterpreterPipeline : IAsyncDisposable
             _output = new ClipPlayer(AudioDeviceCatalog.Open(_settings.OutputDeviceId, DataFlow.Render), _settings.OutputVolume);
             _output.Log += RaiseLog;
             _output.Skipped += OnSkipped;
-            RaiseLog($"출력: {_output.DeviceName}");
+            RaiseLog(string.Format(Strings.LogOutput, _output.DeviceName));
         }
         if (!string.IsNullOrEmpty(_settings.MonitorDeviceId) && _settings.MonitorDeviceId != _settings.OutputDeviceId)
         {
             _monitor = new ClipPlayer(AudioDeviceCatalog.Open(_settings.MonitorDeviceId, DataFlow.Render), _settings.MonitorVolume);
             _monitor.Log += RaiseLog;
             if (_output == null) _monitor.Skipped += OnSkipped; // report once, from the primary player
-            RaiseLog($"모니터: {_monitor.DeviceName}");
+            RaiseLog(string.Format(Strings.LogMonitor, _monitor.DeviceName));
         }
         _toOtherParty = AudioDeviceCatalog.IsVirtualCable(_output?.DeviceName ?? "") ||
                         AudioDeviceCatalog.IsVirtualCable(_monitor?.DeviceName ?? "");
         Normalize(_settings);
-        if (_toOtherParty) RaiseLog("상대방에게 전달되는 출력이므로 통역 음성을 건너뛰거나 끄지 않습니다.");
+        if (_toOtherParty) RaiseLog(Strings.LogNoSkipForRemote);
         ApplyLagLimit();
         if (Diagnostics != null && (_output ?? _monitor) is ClipPlayer recorded) Diagnostics.AttachOutput(recorded);
     }
@@ -157,10 +158,10 @@ public sealed class InterpreterPipeline : IAsyncDisposable
         switch (msg.Str("type"))
         {
             case "config_ack" when msg["warnings"] is JsonArray w && w.Count > 0:
-                RaiseLog("설정 경고: " + string.Join(" / ", w.Select(x => x?.ToString())));
+                RaiseLog(Strings.LogConfigWarning + string.Join(" / ", w.Select(x => x?.ToString())));
                 break;
             case "error":
-                RaiseLog($"서버 오류 (chunk {msg.Int("chunk_index")?.ToString() ?? "-"}): {msg.Str("message")}");
+                RaiseLog(string.Format(Strings.LogServerError, msg.Int("chunk_index")?.ToString() ?? "-", msg.Str("message")));
                 break;
         }
         ServerEvent?.Invoke(msg);
@@ -199,7 +200,7 @@ public sealed class InterpreterPipeline : IAsyncDisposable
         _source?.Stop();
         if (_session is { State: ConnectionState.Ready })
         {
-            RaiseLog("남은 음성 처리 대기 중…");
+            RaiseLog(Strings.WaitingForRemainingSpeech);
             // Server notes: allow 15–20 s per chunk (STT ~1–1.5 s + streaming MT + clause TTS + retries).
             await _session.FlushAsync(TimeSpan.FromSeconds(20));
             var drains = new List<Task>();

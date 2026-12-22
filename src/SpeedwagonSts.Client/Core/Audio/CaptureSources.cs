@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
@@ -31,17 +32,17 @@ public static class CaptureSourceFactory
             case InputKind.RenderLoopback:
             {
                 var dev = AudioDeviceCatalog.Open(s.InputDeviceId, DataFlow.Render);
-                return new WasapiSource(new WasapiLoopbackCapture(dev), $"루프백: {dev.FriendlyName}");
+                return new WasapiSource(new WasapiLoopbackCapture(dev), string.Format(Strings.SourceLoopback, dev.FriendlyName));
             }
             case InputKind.AppAudio:
             {
-                if (string.IsNullOrWhiteSpace(s.ProcessName)) throw new InvalidOperationException("캡처할 앱을 선택하세요.");
+                if (string.IsNullOrWhiteSpace(s.ProcessName)) throw new InvalidOperationException(Strings.SelectAppToCapture);
                 var pid = AudioDeviceCatalog.ResolveProcessId(s.ProcessName)
-                          ?? throw new InvalidOperationException($"실행 중인 '{s.ProcessName}' 프로세스가 없습니다.");
-                return await ProcessLoopbackSource.CreateAsync(pid, include: true, $"앱 오디오: {s.ProcessName} (PID {pid})");
+                          ?? throw new InvalidOperationException(string.Format(Strings.ProcessNotRunning, s.ProcessName));
+                return await ProcessLoopbackSource.CreateAsync(pid, include: true, string.Format(Strings.SourceAppAudio, s.ProcessName, pid));
             }
             case InputKind.SystemExceptSelf:
-                return await ProcessLoopbackSource.CreateAsync(Environment.ProcessId, include: false, "시스템 오디오 (이 앱 제외)");
+                return await ProcessLoopbackSource.CreateAsync(Environment.ProcessId, include: false, Strings.SourceSystemExceptSelf);
             default:
                 throw new ArgumentOutOfRangeException(nameof(s));
         }
@@ -107,7 +108,7 @@ sealed class ProcessLoopbackSource : ICaptureSource
 
     public static async Task<ICaptureSource> CreateAsync(int processId, bool include, string description)
     {
-        if (!IsSupported) throw new PlatformNotSupportedException("프로세스 루프백은 Windows 10 2004(19041) 이상에서만 지원됩니다.");
+        if (!IsSupported) throw new PlatformNotSupportedException(Strings.ProcessLoopbackNeedsWin10);
         // The process-loopback IAudioClient has no proxy for STA apartments: every call on it must come
         // from an MTA thread (thread pool / our capture thread), never from the WinForms UI thread.
         var audioClient = await Task.Run(() => ActivateAsync(processId, include)).ConfigureAwait(false);
@@ -138,7 +139,7 @@ sealed class ProcessLoopbackSource : ICaptureSource
             {
                 var timeout = Task.Delay(TimeSpan.FromSeconds(5));
                 if (await Task.WhenAny(handler.Result.Task, timeout).ConfigureAwait(false) == timeout)
-                    throw new TimeoutException("프로세스 루프백 활성화 시간 초과");
+                    throw new TimeoutException(Strings.ProcessLoopbackTimeout);
                 return await handler.Result.Task.ConfigureAwait(false);
             }
             finally
@@ -253,7 +254,7 @@ sealed class ProcessLoopbackSource : ICaptureSource
             try
             {
                 op.GetActivateResult(out int hr, out object iface);
-                if (hr != 0) Result.TrySetException(Marshal.GetExceptionForHR(hr) ?? new COMException("활성화 실패", hr));
+                if (hr != 0) Result.TrySetException(Marshal.GetExceptionForHR(hr) ?? new COMException(Strings.ActivationFailed, hr));
                 else Result.TrySetResult((IAudioClient)iface);
             }
             catch (Exception ex) { Result.TrySetException(ex); }

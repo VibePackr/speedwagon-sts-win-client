@@ -13,14 +13,16 @@
   <!-- Build / file information (Explorer → Properties → Details) -->
   <PropertyGroup>
     <Product>Speedwagon STS Windows Client</Product>
-    <AssemblyTitle>Speedwagon STS - 실시간 영↔한 동시통역</AssemblyTitle>
+    <AssemblyTitle>Speedwagon STS - real-time English↔Korean interpretation</AssemblyTitle>
     <Description>Real-time English↔Korean speech-to-speech interpretation client for Windows (speedwagon-sts server or on-device whisper.cpp / Hy-MT / Supertonic), with VB-Audio Virtual Cable routing.</Description>
     <Company>Catswords OSS</Company>
     <Authors>Namhyeon Go</Authors>
     <Copyright>Copyright © 2026 Catswords OSS, Namhyeon Go</Copyright>
     <!-- Release builds pass -p:Version from the git tag (v0.2.0 → 0.2.0); assembly / file versions follow it. -->
     <Version>0.1.2</Version>
-    <NeutralLanguage>ko-KR</NeutralLanguage>
+    <!-- UI strings: Resources/Strings.resx (English, neutral) + Strings.ko.resx. Ship only the Korean satellite. -->
+    <NeutralLanguage>en</NeutralLanguage>
+    <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
     <RepositoryUrl>https://github.com/gnh1201/speedwagon-sts-win-client</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <PublishRepositoryUrl>true</PublishRepositoryUrl>
@@ -37,6 +39,13 @@
 
   <ItemGroup>
     <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+    <!-- Typed accessors (Strings.Start …) generated at build time by MSBuild; no designer file in the repo. -->
+    <EmbeddedResource Update="Resources\Strings.resx">
+      <StronglyTypedFileName>$(IntermediateOutputPath)Strings.Designer.cs</StronglyTypedFileName>
+      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
+      <StronglyTypedNamespace>SpeedwagonSts.Client.Resources</StronglyTypedNamespace>
+      <StronglyTypedClassName>Strings</StronglyTypedClassName>
+    </EmbeddedResource>
   </ItemGroup>
 
   <ItemGroup>

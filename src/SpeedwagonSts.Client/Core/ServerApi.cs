@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -25,18 +26,18 @@ public sealed class VoiceCatalog
         {
             ["ko"] = new()
             {
-                new("ko-KR-SunHiNeural", "SunHi", "female", "ko-KR", "SunHi · 여성 · ko-KR"),
-                new("ko-KR-InJoonNeural", "InJoon", "male", "ko-KR", "InJoon · 남성 · ko-KR"),
-                new("ko-KR-HyunsuMultilingualNeural", "Hyunsu (Multilingual)", "male", "ko-KR", "Hyunsu (Multilingual) · 남성 · ko-KR"),
+                new("ko-KR-SunHiNeural", "SunHi", "female", "ko-KR", Strings.VoiceSunHi),
+                new("ko-KR-InJoonNeural", "InJoon", "male", "ko-KR", Strings.VoiceInJoon),
+                new("ko-KR-HyunsuMultilingualNeural", "Hyunsu (Multilingual)", "male", "ko-KR", Strings.VoiceHyunsu),
             },
             ["en"] = new()
             {
-                new("en-US-AvaNeural", "Ava", "female", "en-US", "Ava · 여성 · en-US"),
-                new("en-US-EmmaNeural", "Emma", "female", "en-US", "Emma · 여성 · en-US"),
-                new("en-US-JennyNeural", "Jenny", "female", "en-US", "Jenny · 여성 · en-US"),
-                new("en-US-AndrewNeural", "Andrew", "male", "en-US", "Andrew · 남성 · en-US"),
-                new("en-US-BrianNeural", "Brian", "male", "en-US", "Brian · 남성 · en-US"),
-                new("en-US-GuyNeural", "Guy", "male", "en-US", "Guy · 남성 · en-US"),
+                new("en-US-AvaNeural", "Ava", "female", "en-US", Strings.VoiceAva),
+                new("en-US-EmmaNeural", "Emma", "female", "en-US", Strings.VoiceEmma),
+                new("en-US-JennyNeural", "Jenny", "female", "en-US", Strings.VoiceJenny),
+                new("en-US-AndrewNeural", "Andrew", "male", "en-US", Strings.VoiceAndrew),
+                new("en-US-BrianNeural", "Brian", "male", "en-US", Strings.VoiceBrian),
+                new("en-US-GuyNeural", "Guy", "male", "en-US", Strings.VoiceGuy),
             },
         },
         Defaults = new() { ["en"] = "en-US-AvaNeural", ["ko"] = "ko-KR-SunHiNeural" },
@@ -92,7 +93,7 @@ public sealed class ServerApi
         using var res = await GetAsync("health", ct);
         var body = await res.Content.ReadAsStringAsync(ct);
         if ((int)res.StatusCode == 530 || body.Contains("1033"))
-            return (false, "HTTP 530 · Cloudflare 터널 끊김 — 서버 워치독이 보통 30~60초 안에 복구합니다");
+            return (false, Strings.Http530TunnelDown);
 
         var parts = new List<string>();
         try
@@ -125,7 +126,7 @@ public sealed class ServerApi
     {
         using var res = await GetAsync("api/voices", ct);
         res.EnsureSuccessStatusCode();
-        var r = await res.Content.ReadFromJsonAsync<VoicesResponse>(JsonOptions, ct) ?? throw new InvalidDataException("빈 응답");
+        var r = await res.Content.ReadFromJsonAsync<VoicesResponse>(JsonOptions, ct) ?? throw new InvalidDataException(Strings.EmptyResponse);
         return new VoiceCatalog
         {
             Voices = r.Voices ?? new(),
@@ -140,7 +141,7 @@ public sealed class ServerApi
         if (!string.IsNullOrWhiteSpace(text)) q += "&text=" + Uri.EscapeDataString(text.Length > 300 ? text[..300] : text);
         using var res = await GetAsync(q, ct);
         if (!res.IsSuccessStatusCode)
-            throw new HttpRequestException($"미리듣기 실패 (HTTP {(int)res.StatusCode}): {await res.Content.ReadAsStringAsync(ct)}");
+            throw new HttpRequestException(string.Format(Strings.PreviewFailedHttp, (int)res.StatusCode, await res.Content.ReadAsStringAsync(ct)));
         return await res.Content.ReadAsByteArrayAsync(ct);
     }
 }

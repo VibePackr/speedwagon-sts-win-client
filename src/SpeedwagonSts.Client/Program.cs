@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using SpeedwagonSts.Client.UI;
 
 namespace SpeedwagonSts.Client;
@@ -24,6 +25,7 @@ static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Report(e.ExceptionObject as Exception, fatal: true);
         TaskScheduler.UnobservedTaskException += (_, e) => { Log(e.Exception); e.SetObserved(); };
 
+        UiCulture.Apply(Core.AppSettings.PeekUiLanguage());
         ApplicationConfiguration.Initialize();
         Application.Run(new MainForm());
     }
@@ -31,7 +33,7 @@ static class Program
     static void Report(Exception? ex, bool fatal)
     {
         Log(ex);
-        MessageBox.Show($"{ex?.Message}\n\n자세한 내용: {CrashLog}", fatal ? "치명적 오류" : "오류",
+        MessageBox.Show(string.Format(Strings.ErrorDetails, ex?.Message, CrashLog), fatal ? Strings.FatalError : Strings.Error,
             MessageBoxButtons.OK, MessageBoxIcon.Error);
     }
 

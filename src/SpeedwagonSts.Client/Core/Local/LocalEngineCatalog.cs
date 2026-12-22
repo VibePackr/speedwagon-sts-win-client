@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.IO.Compression;
 
 namespace SpeedwagonSts.Client.Core.Local;
@@ -89,18 +90,18 @@ public static class LocalEngineCatalog
 
     public static readonly SttProfile[] SttProfiles =
     {
-        new("ko-cohere", "한국어는 Cohere Transcribe 2 (2B), 영어는 Cohere Nano (권장)", "cohere-2b", "cohere-nano", "cohere-2b"),
-        new("ko-turbo", "한국어는 Whisper large-v3-turbo q8_0, 영어는 small", "turbo-q8_0", "small", "turbo-q8_0"),
-        new("turbo", "모두 large-v3-turbo q8_0 (가장 정확 · 영어도 청크당 약 3초)", "turbo-q8_0", "turbo-q8_0", "turbo-q8_0"),
-        new("small", "모두 Whisper small (가장 빠름 · 청크당 약 0.5초, 한국어 용어 오인식 많음)", "small", "small", "small"),
+        new("ko-cohere", Strings.ProfileKoCohere, "cohere-2b", "cohere-nano", "cohere-2b"),
+        new("ko-turbo", Strings.ProfileKoTurbo, "turbo-q8_0", "small", "turbo-q8_0"),
+        new("turbo", Strings.ProfileTurbo, "turbo-q8_0", "turbo-q8_0", "turbo-q8_0"),
+        new("small", Strings.ProfileSmall, "small", "small", "small"),
     };
 
     public static SttProfile Profile(string id) => SttProfiles.FirstOrDefault(p => p.Id == id) ?? SttProfiles[0];
 
     public static readonly TtsModelInfo[] TtsModels =
     {
-        new("supertonic-2", "Supertonic 2 (빠름 · 권장, 문장당 약 0.3초)", "Supertone/supertonic-2", "75e6727618a02f323c720cba9478152d4bc16ca4", 255_000_000),
-        new("supertonic-3", "Supertonic 3 (발음 개선 · 문장당 약 1초)", "supertone-oss-archive/supertonic-3", "aafc6e32416a594460b32413efc49d7fe4ce6d46", 380_000_000),
+        new("supertonic-2", Strings.TtsSupertonic2, "Supertone/supertonic-2", "75e6727618a02f323c720cba9478152d4bc16ca4", 255_000_000),
+        new("supertonic-3", Strings.TtsSupertonic3, "supertone-oss-archive/supertonic-3", "aafc6e32416a594460b32413efc49d7fe4ce6d46", 380_000_000),
     };
 
     public static SttModelInfo Stt(string id) => SttModels.FirstOrDefault(m => m.Id == id) ?? SttModels[0];
@@ -126,17 +127,17 @@ public static class LocalEngineCatalog
             new($"llama.cpp {LlamaBuild} (CPU)",
                 $"https://github.com/ggml-org/llama.cpp/releases/download/{LlamaBuild}/llama-{LlamaBuild}-bin-win-cpu-x64.zip",
                 Path.Combine(EnginesDir, "llama"), 40_000_000, true, "llama-server.exe"),
-            new("번역 모델: Hy-MT3-1.8B-Q4_K_M.gguf",
+            new(Strings.ComponentMtModel,
                 "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf",
                 MtModelPath, 1_350_000_000),
         };
         var models = Profile(s.SttModel).Models.Select(Stt).ToList();
         foreach (var stt in models)
-            list.Insert(2, new($"STT 모델: {stt.File}",
+            list.Insert(2, new(string.Format(Strings.ComponentSttModel, stt.File),
                 stt.Url ?? $"https://huggingface.co/ggerganov/whisper.cpp/resolve/main/{stt.File}",
                 SttModelPath(stt.Id), stt.ApproxBytes));
         foreach (var stt in models.Where(m => m.Mmproj != null))
-            list.Insert(2, new($"STT 모델: {stt.Mmproj}", stt.MmprojUrl!, SttMmprojPath(stt.Id)!, stt.MmprojBytes));
+            list.Insert(2, new(string.Format(Strings.ComponentSttModel, stt.Mmproj), stt.MmprojUrl!, SttMmprojPath(stt.Id)!, stt.MmprojBytes));
         if (models.Any(m => m.IsCohere))
         {
             // The CPU build is always installed: it is the fallback when the GPU cannot run the model.
@@ -149,7 +150,7 @@ public static class LocalEngineCatalog
                     Path.Combine(EnginesDir, "crispasr-vulkan"), 38_348_609, true, "crispasr.exe"));
         }
         foreach (var f in TtsFiles)
-            list.Add(new($"TTS 모델: {tts.Id}/{f}",
+            list.Add(new(string.Format(Strings.ComponentTtsModel, tts.Id, f),
                 $"https://huggingface.co/{tts.Repo}/resolve/{tts.Revision}/{f}",
                 Path.Combine(TtsModelDir(tts.Id), f.Replace('/', Path.DirectorySeparatorChar)),
                 f.EndsWith(".onnx") ? tts.ApproxBytes / 4 : 300_000));
@@ -242,7 +243,7 @@ public static class LocalEngineInstaller
                 if (done - lastReport > 2_000_000 || done == total) { report((done, total)); lastReport = done; }
             }
             if (res.Content.Headers.ContentLength is long expected && done != expected)
-                throw new IOException($"{c.Name}: 다운로드가 중간에 끊겼습니다 ({done}/{expected} bytes).");
+                throw new IOException(string.Format(Strings.DownloadInterrupted, c.Name, done, expected));
         }
         File.Move(part, path, overwrite: true);
     }

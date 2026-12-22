@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Diagnostics;
 using NAudio.Dsp;
 using NAudio.Wave;
@@ -59,7 +60,7 @@ public sealed class Pcm16kFramer
             16 => SampleKind.Pcm16,
             24 => SampleKind.Pcm24,
             32 => SampleKind.Pcm32,
-            _ => throw new NotSupportedException($"지원하지 않는 캡처 형식: {f}"),
+            _ => throw new NotSupportedException(string.Format(Strings.UnsupportedCaptureFormat, f)),
         };
     }
 

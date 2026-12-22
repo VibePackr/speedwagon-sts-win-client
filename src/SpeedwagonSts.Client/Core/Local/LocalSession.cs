@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -78,13 +79,13 @@ public sealed class LocalSession : IStsSession
         SetState(ConnectionState.Connecting);
         try
         {
-            RaiseLog("로컬 엔진 준비 중… (처음 시작 시 몇 초 걸립니다)");
+            RaiseLog(Strings.LocalEnginePreparing);
             await _host.EnsureStartedAsync(_settings().MaxChunkMs, _cts.Token);
         }
         catch (OperationCanceledException) { SetState(ConnectionState.Stopped); return; }
         catch (Exception ex)
         {
-            RaiseLog("로컬 엔진 시작 실패: " + ex.Message);
+            RaiseLog(Strings.LocalEngineStartFailedPrefix + ex.Message);
             Emit(new JsonObject { ["type"] = "error", ["message"] = ex.Message });
             SetState(ConnectionState.Stopped);
             return;
@@ -93,7 +94,7 @@ public sealed class LocalSession : IStsSession
         ApplyVadSettings();
         Emit(new JsonObject { ["type"] = "ready", ["session_id"] = SessionId, ["config"] = ConfigEcho() });
         Emit(new JsonObject { ["type"] = "config_ack", ["config"] = ConfigEcho() });
-        RaiseLog($"로컬 세션 준비됨 ({_host.Description})");
+        RaiseLog(string.Format(Strings.LogLocalSessionReady, _host.Description));
         SetState(ConnectionState.Ready);
 
         try
@@ -109,7 +110,7 @@ public sealed class LocalSession : IStsSession
                         catch (OperationCanceledException) when (_cts.IsCancellationRequested) { return; }
                         catch (Exception ex)
                         {
-                            RaiseLog($"chunk {c.Index} 처리 오류: {ex.Message}");
+                            RaiseLog(string.Format(Strings.LogChunkError, c.Index, ex.Message));
                             Emit(new JsonObject { ["type"] = "error", ["chunk_index"] = c.Index, ["utterance_id"] = ctx.Uid, ["message"] = ex.Message });
                             // A crashed engine is restarted for the next chunk.
                             try { await _host.EnsureStartedAsync(_settings().MaxChunkMs, _cts.Token); } catch { }
@@ -224,7 +225,7 @@ public sealed class LocalSession : IStsSession
                         try { SynthesizeClause(c); }
                         catch (Exception ex) when (!_cts.IsCancellationRequested)
                         {
-                            RaiseLog($"chunk {c.Ctx.Index} 음성 합성 오류: {ex.Message}");
+                            RaiseLog(string.Format(Strings.LogChunkTtsError, c.Ctx.Index, ex.Message));
                         }
                         break;
                     case ChunkEnd e:
@@ -556,7 +557,7 @@ public sealed class LocalSession : IStsSession
 
     void Safe(Action a)
     {
-        try { a(); } catch (Exception ex) { try { Log?.Invoke("이벤트 처리 오류: " + ex.Message); } catch { } }
+        try { a(); } catch (Exception ex) { try { Log?.Invoke(Strings.LogEventErrorPrefix + ex.Message); } catch { } }
     }
 
     public async ValueTask DisposeAsync()

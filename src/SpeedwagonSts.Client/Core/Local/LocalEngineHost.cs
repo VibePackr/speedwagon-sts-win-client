@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
@@ -35,7 +36,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
         if (stt.IsCohere)
         {
             // Cohere Transcribe 2 handles up to 35 s per pass, so there is no audio context to size.
-            RaiseLog($"STT 엔진 시작: {stt.File} (CrispASR, {(gpu ? "GPU Vulkan" : "CPU")})");
+            RaiseLog(string.Format(Strings.LogSttStartCrisp, stt.File, (gpu ? "GPU Vulkan" : "CPU")));
             var crisp = StartProcess(gpu ? LocalEngineCatalog.CrispAsrVulkanExe : LocalEngineCatalog.CrispAsrExe,
                 $"--server --backend cohere_v2 -m \"{model}\" -t {threads} --host 127.0.0.1 --port {port}",
                 gpu ? "crispasr-vulkan" : "crispasr");
@@ -44,13 +45,13 @@ public sealed class LocalEngineHost : IAsyncDisposable
         if (stt.IsLlama)
         {
             // Cohere Nano: llama-server's audio transcription endpoint, model + audio encoder (mmproj), CPU.
-            RaiseLog($"STT 엔진 시작: {stt.File} (llama.cpp, CPU)");
+            RaiseLog(string.Format(Strings.LogSttStartLlama, stt.File));
             var llama = StartProcess(LocalEngineCatalog.LlamaServerExe,
                 $"-m \"{model}\" --mmproj \"{LocalEngineCatalog.SttMmprojPath(stt.Id)}\" -t {threads} -ngl 0 --no-webui " +
                 $"--host 127.0.0.1 --port {port}", "stt-llama");
             return new WhisperProc { Process = llama, Port = port, Ctx = int.MaxValue, Gpu = false, Model = stt };
         }
-        RaiseLog($"STT 엔진 시작: {stt.File} (audio_ctx {ctx}, {(gpu ? "GPU Vulkan" : "CPU")})");
+        RaiseLog(string.Format(Strings.LogSttStartWhisper, stt.File, ctx, (gpu ? "GPU Vulkan" : "CPU")));
         var proc = StartProcess(gpu ? LocalEngineCatalog.WhisperVulkanExe : LocalEngineCatalog.WhisperServerExe,
             $"-m \"{model}\" -t {threads} -ac {ctx} -nt -bo 1 -bs 1 -nf " +
             $"--host 127.0.0.1 --port {port}", gpu ? "whisper-vulkan" : "whisper");
@@ -88,15 +89,15 @@ public sealed class LocalEngineHost : IAsyncDisposable
             string Dev(string model)
             {
                 bool wantsGpu = LocalEngineCatalog.WantsGpu(LocalEngineCatalog.Stt(model), Settings);
-                if (_whispers.TryGetValue(model, out var w) && !w.Process.HasExited) return w.Gpu ? "GPU" : _vulkanFailed && wantsGpu ? "CPU · GPU 실패" : "CPU";
+                if (_whispers.TryGetValue(model, out var w) && !w.Process.HasExited) return w.Gpu ? "GPU" : _vulkanFailed && wantsGpu ? Strings.DeviceCpuGpuFailed : "CPU";
                 return wantsGpu ? "GPU" : "CPU";
             }
             string Name(string model) => model switch { "cohere-2b" => "Cohere 2B", "cohere-nano" => "Cohere Nano", _ => model };
             string stt = p.KoModel == p.EnModel
-                ? $"한국어·영어 {Name(p.KoModel)} ({Dev(p.KoModel)})"
-                : $"한국어 {Name(p.KoModel)} ({Dev(p.KoModel)}) · 영어 {Name(p.EnModel)} ({Dev(p.EnModel)})";
+                ? string.Format(Strings.SttBothLanguages, Name(p.KoModel), Dev(p.KoModel))
+                : string.Format(Strings.SttPerLanguage, Name(p.KoModel), Dev(p.KoModel), Name(p.EnModel), Dev(p.EnModel));
             int threads = Settings.Threads;
-            return $"인식: {stt} | 번역: Hy-MT3 1.8B (CPU {threads}스레드) | 합성: {LocalEngineCatalog.Tts(Settings.TtsModel).Id} (CPU)";
+            return string.Format(Strings.EngineDescription, stt, threads, LocalEngineCatalog.Tts(Settings.TtsModel).Id);
         }
     }
 
@@ -110,7 +111,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
         try
         {
             if (!LocalEngineCatalog.IsInstalled(s))
-                throw new InvalidOperationException("로컬 엔진이 설치되지 않았습니다. 상단의 \"로컬 엔진…\"에서 설치하세요.");
+                throw new InvalidOperationException(Strings.LocalEngineNotInstalled);
 
             bool restartAll = _signature != s.Signature;
             var wanted = profile.Models.ToHashSet();
@@ -131,7 +132,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
             {
                 Kill(ref _llama);
                 _llamaPort = FreePort();
-                RaiseLog("번역 엔진 시작: Hy-MT3-1.8B-Q4_K_M");
+                RaiseLog(Strings.LogMtStart);
                 // 2 slots: both directions can translate at once.
                 _llama = StartProcess(LocalEngineCatalog.LlamaServerExe,
                     $"-m \"{LocalEngineCatalog.MtModelPath}\" -t {s.Threads} -c 4096 -np 2 -ngl 0 --jinja --no-webui " +
@@ -140,7 +141,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
             if (restartAll || _tts == null)
             {
                 _tts?.Dispose();
-                RaiseLog($"TTS 엔진 로드: {s.TtsModel}");
+                RaiseLog(string.Format(Strings.LogTtsLoad, s.TtsModel));
                 _tts = await Task.Run(() => new SupertonicTts(LocalEngineCatalog.TtsModelDir(s.TtsModel), Math.Max(2, s.Threads - 2)), ct);
             }
             _signature = s.Signature;
@@ -152,14 +153,14 @@ public sealed class LocalEngineHost : IAsyncDisposable
                 {
                     // Driver / Vulkan trouble: fall back to the CPU build for the rest of this run.
                     _vulkanFailed = true;
-                    RaiseLog("GPU(Vulkan) 음성 인식을 시작하지 못해 CPU로 전환합니다: " + ex.Message);
+                    RaiseLog(Strings.LogGpuSttFallback + ex.Message);
                     KillWhisper(id);
                     var cpu = StartWhisper(LocalEngineCatalog.Stt(id), w.Ctx, s.Threads, gpu: false);
                     _whispers[id] = cpu;
                     await WaitReadyAsync(cpu.ReadyUrl, cpu.Process, "STT", ct);
                 }
             }
-            await WaitReadyAsync($"http://127.0.0.1:{_llamaPort}/health", _llama!, "번역", ct);
+            await WaitReadyAsync($"http://127.0.0.1:{_llamaPort}/health", _llama!, Strings.EngineNameMt, ct);
         }
         finally { _startLock.Release(); }
     }
@@ -169,7 +170,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed < TimeSpan.FromSeconds(120))
         {
-            if (p.HasExited) throw new InvalidOperationException($"{name} 엔진이 종료되었습니다 (코드 {p.ExitCode}). 로그: {Tail(p)}");
+            if (p.HasExited) throw new InvalidOperationException(string.Format(Strings.EngineExited, name, p.ExitCode, Tail(p)));
             try
             {
                 using var r = await Http.GetAsync(url, ct);
@@ -178,7 +179,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
             catch (HttpRequestException) { }
             await Task.Delay(200, ct);
         }
-        throw new TimeoutException($"{name} 엔진이 120초 안에 준비되지 않았습니다.");
+        throw new TimeoutException(string.Format(Strings.EngineNotReady, name));
     }
 
     /// <summary>Transcribe 16 kHz mono PCM16. language: "ko" | "en" | "auto".</summary>
@@ -187,7 +188,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
         var wav = PcmToWav(samples);
         var modelId = LocalEngineCatalog.Profile(Settings.SttModel).ModelFor(language);
         if (!_whispers.TryGetValue(modelId, out var w)) w = _whispers.Values.FirstOrDefault()
-            ?? throw new InvalidOperationException("STT 엔진이 시작되지 않았습니다.");
+            ?? throw new InvalidOperationException(Strings.SttNotStarted);
         await w.Lock.WaitAsync(ct);
         try
         {
@@ -208,13 +209,13 @@ public sealed class LocalEngineHost : IAsyncDisposable
             {
                 // The GPU engine died mid-run (driver reset, out of video memory): restart on the CPU next time.
                 _vulkanFailed = true;
-                RaiseLog("GPU(Vulkan) 음성 인식 엔진이 중단되어 다음 시작부터 CPU를 사용합니다.");
+                RaiseLog(Strings.LogGpuSttStopped);
                 throw;
             }
             using var _ = res;
             var body = await res.Content.ReadAsStringAsync(ct);
-            if (!res.IsSuccessStatusCode) throw new InvalidOperationException($"STT 실패 (HTTP {(int)res.StatusCode}): {body}");
-            var o = JsonNode.Parse(body) as JsonObject ?? throw new InvalidDataException("STT 응답 오류");
+            if (!res.IsSuccessStatusCode) throw new InvalidOperationException(string.Format(Strings.SttFailedHttp, (int)res.StatusCode, body));
+            var o = JsonNode.Parse(body) as JsonObject ?? throw new InvalidDataException(Strings.SttBadResponse);
             var raw = (o.Str("text") ?? "").Trim();
             var text = CollapseRepeats(raw);
             // EN↔KO only: in auto mode the script tells us the language (Hangul → ko, anything else → en).
@@ -248,7 +249,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
             Content = new StringContent(req.ToJsonString(), Encoding.UTF8, "application/json"),
         };
         using var res = await Http.SendAsync(msg, HttpCompletionOption.ResponseHeadersRead, ct);
-        if (!res.IsSuccessStatusCode) throw new InvalidOperationException($"번역 실패 (HTTP {(int)res.StatusCode}): {await res.Content.ReadAsStringAsync(ct)}");
+        if (!res.IsSuccessStatusCode) throw new InvalidOperationException(string.Format(Strings.MtFailedHttp, (int)res.StatusCode, await res.Content.ReadAsStringAsync(ct)));
         using var reader = new StreamReader(await res.Content.ReadAsStreamAsync(ct));
         var sb = new StringBuilder();
         string? line;
@@ -266,7 +267,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
     /// <param name="speed">Total speaking rate; the part above <see cref="LocalEngineSettings.ModelSpeedLimit"/> is done by time-stretch.</param>
     public (byte[] Wav, int DurationMs) Synthesize(string text, string lang, string voice, float? speed = null)
     {
-        var tts = _tts ?? throw new InvalidOperationException("TTS 엔진이 로드되지 않았습니다.");
+        var tts = _tts ?? throw new InvalidOperationException(Strings.TtsNotLoaded);
         float total = speed ?? Settings.BaseSpeed(lang);
         float model = Math.Min(total, LocalEngineSettings.ModelSpeedLimit);
         var samples = tts.Synthesize(text, lang, voice, Settings.TtsSteps, model);
@@ -342,7 +343,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
             WorkingDirectory = Path.GetDirectoryName(exe)!,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
-        var p = Process.Start(psi) ?? throw new InvalidOperationException($"{exe} 실행 실패");
+        var p = Process.Start(psi) ?? throw new InvalidOperationException(string.Format(Strings.ProcessStartFailed, exe));
         _job.Add(p);
         var q = new Queue<string>();
         lock (_logs) _logs[p.Id] = q;
@@ -356,7 +357,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
         p.BeginOutputReadLine();
         p.BeginErrorReadLine();
         p.EnableRaisingEvents = true;
-        p.Exited += (_, _) => RaiseLog($"{tag} 엔진 프로세스 종료 (코드 {SafeExitCode(p)})");
+        p.Exited += (_, _) => RaiseLog(string.Format(Strings.LogEngineProcessExited, tag, SafeExitCode(p)));
         return p;
     }
 

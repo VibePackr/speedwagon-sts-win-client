@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Net;
 using System.Net.WebSockets;
 using System.Runtime.InteropServices;
@@ -36,7 +37,7 @@ public sealed class CloudflareAccess
     public DateTimeOffset? Expires => _userToken != null ? Jwt.Expires(_userToken) : null;
 
     CloudflareAccess(string id, string secret, string source) { ClientId = id; _secret = secret; Source = source; }
-    CloudflareAccess(string userToken) { ClientId = ""; _secret = ""; _userToken = userToken; Source = "로그인"; }
+    CloudflareAccess(string userToken) { ClientId = ""; _secret = ""; _userToken = userToken; Source = Strings.SourceSignIn; }
 
     public static CloudflareAccess FromUserToken(string token) => new(token);
 
@@ -44,11 +45,11 @@ public sealed class CloudflareAccess
     public static CloudflareAccess? LoadServiceToken()
     {
         if (CredentialStore.Read(CredentialTarget) is { } saved && saved.User.Length > 0 && saved.Secret.Length > 0)
-            return new CloudflareAccess(saved.User, saved.Secret, "저장됨");
+            return new CloudflareAccess(saved.User, saved.Secret, Strings.SourceSaved);
         var envId = Environment.GetEnvironmentVariable("CF_ACCESS_CLIENT_ID")?.Trim();
         var envSecret = Environment.GetEnvironmentVariable("CF_ACCESS_CLIENT_SECRET")?.Trim();
         if (!string.IsNullOrEmpty(envId) && !string.IsNullOrEmpty(envSecret))
-            return new CloudflareAccess(envId, envSecret, "환경 변수");
+            return new CloudflareAccess(envId, envSecret, Strings.SourceEnvironment);
         return null;
     }
 
@@ -102,9 +103,9 @@ public sealed class CloudflareAccess
 
     static string Explain(string what, CloudflareAccess? access) => access switch
     {
-        null => $"Cloudflare Access 인증 필요 ({what}): 상단의 \"🔑 등록\"을 눌러 브라우저에서 로그인하세요.",
-        { IsUser: true } => $"Cloudflare Access 인증 실패 ({what}): 로그인이 만료되었거나 접근이 허용되지 않은 계정입니다. ▾ 메뉴의 \"다시 등록\"으로 다시 로그인하세요.",
-        _ => $"Cloudflare Access 인증 실패 ({what}): 서비스 토큰이 틀렸거나 만료·폐기되었습니다. 로그인 메뉴(▾)의 \"서비스 토큰…\"에서 확인하세요.",
+        null => string.Format(Strings.AccessAuthRequired, what),
+        { IsUser: true } => string.Format(Strings.AccessAuthFailedUser, what),
+        _ => string.Format(Strings.AccessAuthFailedToken, what),
     };
 
     /// <summary>Generic credentials in Windows Credential Manager (CRED_TYPE_GENERIC, per user, local machine only).</summary>
@@ -148,7 +149,7 @@ public sealed class CloudflareAccess
                     Type = 1, TargetName = target, UserName = user, Persist = 2 /* LOCAL_MACHINE: this user, not roamed */,
                     CredentialBlob = mem, CredentialBlobSize = (uint)blob.Length, Comment = "Speedwagon STS Cloudflare Access",
                 };
-                if (!CredWrite(ref c, 0)) throw new InvalidOperationException($"자격 증명 저장 실패 (Win32 {Marshal.GetLastWin32Error()})");
+                if (!CredWrite(ref c, 0)) throw new InvalidOperationException(string.Format(Strings.CredentialSaveFailed, Marshal.GetLastWin32Error()));
             }
             finally
             {

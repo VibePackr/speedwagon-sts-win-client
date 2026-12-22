@@ -5,6 +5,10 @@ A release is built by pushing a tag `vX.Y.Z`; its notes are the matching section
 
 ## [Unreleased]
 
+### Added
+
+- English UI. The interface follows the Windows display language (Korean on Korean Windows, English otherwise); choose it with 🌐 on the status bar. Strings live in `Resources/Strings.resx` (English) and `Strings.ko.resx` (Korean).
+
 ## [0.1.2] - 2026-12-23
 
 ### Fixed

@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using NAudio.CoreAudioApi;
@@ -89,7 +90,7 @@ public sealed class ClipPlayer : IDisposable
         {
             int est = Mp3Decoder.WavDurationMs(mp3);
             try { _provider.Add(Mp3Decoder.DecodeMono(mp3, _provider.WaveFormat.SampleRate), tag); }
-            catch (Exception ex) { Log?.Invoke($"MP3 디코드 실패 ({mp3.Length}B): {ex.Message}"); }
+            catch (Exception ex) { Log?.Invoke(string.Format(Strings.Mp3DecodeFailed, mp3.Length, ex.Message)); }
             finally
             {
                 Interlocked.Add(ref _pendingDecodeMs, -est);
@@ -140,7 +141,7 @@ static class Mp3Decoder
         {
             ISampleProvider sp = reader.ToSampleProvider();
             if (sp.WaveFormat.Channels == 2) sp = new StereoToMonoSampleProvider(sp) { LeftVolume = 0.5f, RightVolume = 0.5f };
-            else if (sp.WaveFormat.Channels > 2) throw new NotSupportedException("다채널 MP3");
+            else if (sp.WaveFormat.Channels > 2) throw new NotSupportedException(Strings.MultichannelMp3);
             if (sp.WaveFormat.SampleRate != targetRate) sp = new WdlResamplingSampleProvider(sp, targetRate);
 
             var result = new List<float>(targetRate * 4);

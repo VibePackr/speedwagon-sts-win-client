@@ -1,0 +1,992 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="AccessAuthFailedToken" xml:space="preserve">
+    <value>Cloudflare Access authentication failed ({0}): the service token is wrong, expired or revoked. Check it under "Service token…" in the sign-in menu (▾).</value>
+  </data>
+  <data name="AccessAuthFailedUser" xml:space="preserve">
+    <value>Cloudflare Access authentication failed ({0}): the sign-in has expired or this account is not allowed. Sign in again with "Register again" in the ▾ menu.</value>
+  </data>
+  <data name="AccessAuthRequired" xml:space="preserve">
+    <value>Cloudflare Access sign-in required ({0}): select "🔑 Register" at the top and sign in in the browser.</value>
+  </data>
+  <data name="AccessChecking" xml:space="preserve">
+    <value>Checking Cloudflare Access…</value>
+  </data>
+  <data name="AccessDecryptFailed" xml:space="preserve">
+    <value>Could not decrypt the Cloudflare sign-in response.</value>
+  </data>
+  <data name="AccessFinishInBrowser" xml:space="preserve">
+    <value>Finish the Cloudflare Access sign-in in your browser… (within 5 minutes)</value>
+  </data>
+  <data name="AccessNoSigningKey" xml:space="preserve">
+    <value>The Cloudflare sign-in response has no signing key.</value>
+  </data>
+  <data name="AccessNoValidToken" xml:space="preserve">
+    <value>The Cloudflare sign-in response has no valid token.</value>
+  </data>
+  <data name="AccessResponseTooShort" xml:space="preserve">
+    <value>The Cloudflare sign-in response is too short.</value>
+  </data>
+  <data name="AccessServiceError" xml:space="preserve">
+    <value>Cloudflare sign-in service error (HTTP {0}).</value>
+  </data>
+  <data name="AccessSignInTooltip" xml:space="preserve">
+    <value>Sign in to Cloudflare Access in the browser</value>
+  </data>
+  <data name="AccessSignedInUntil" xml:space="preserve">
+    <value>Cloudflare Access sign-in · until {0:MMM d HH:mm}</value>
+  </data>
+  <data name="AccessTimedOut" xml:space="preserve">
+    <value>The Cloudflare Access sign-in took longer than 5 minutes. Try again.</value>
+  </data>
+  <data name="ActivationFailed" xml:space="preserve">
+    <value>Activation failed</value>
+  </data>
+  <data name="AddDirection" xml:space="preserve">
+    <value>＋ Add direction</value>
+  </data>
+  <data name="AllComponentsInstalled" xml:space="preserve">
+    <value>✅ All components are installed.</value>
+  </data>
+  <data name="AllSystemAudioExceptSelf" xml:space="preserve">
+    <value>All system audio (except this app's interpreted speech)</value>
+  </data>
+  <data name="AppTitle" xml:space="preserve">
+    <value>Speedwagon STS — real-time English ↔ Korean interpretation</value>
+  </data>
+  <data name="AudioMetaDecodeFailed" xml:space="preserve">
+    <value>Could not decode audio_meta.data (base64)</value>
+  </data>
+  <data name="BacklogSuffix" xml:space="preserve">
+    <value> (speech waiting {0:F1} s)</value>
+  </data>
+  <data name="BrowserOpenFailed" xml:space="preserve">
+    <value>Could not open the browser. Open this address in a browser: </value>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+  </data>
+  <data name="CancelDownloadConfirm" xml:space="preserve">
+    <value>Cancel the download?</value>
+  </data>
+  <data name="CancelRegistration" xml:space="preserve">
+    <value>⏳ Cancel registration</value>
+  </data>
+  <data name="Cancelled" xml:space="preserve">
+    <value>Cancelled.</value>
+  </data>
+  <data name="CheckAudioRouting" xml:space="preserve">
+    <value>Check audio routing</value>
+  </data>
+  <data name="CheckStatus" xml:space="preserve">
+    <value>Check status</value>
+  </data>
+  <data name="CheckingServer" xml:space="preserve">
+    <value>Checking the server…</value>
+  </data>
+  <data name="Close" xml:space="preserve">
+    <value>Close</value>
+  </data>
+  <data name="ColComponent" xml:space="preserve">
+    <value>Component</value>
+  </data>
+  <data name="ColDirection" xml:space="preserve">
+    <value>Direction</value>
+  </data>
+  <data name="ColLanguage" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="ColSize" xml:space="preserve">
+    <value>Size</value>
+  </data>
+  <data name="ColSource" xml:space="preserve">
+    <value>Original</value>
+  </data>
+  <data name="ColStatus" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="ColTime" xml:space="preserve">
+    <value>Time</value>
+  </data>
+  <data name="ColTranslation" xml:space="preserve">
+    <value>Translation</value>
+  </data>
+  <data name="ComponentMtModel" xml:space="preserve">
+    <value>Translation model: Hy-MT3-1.8B-Q4_K_M.gguf</value>
+  </data>
+  <data name="ComponentSttModel" xml:space="preserve">
+    <value>STT model: {0}</value>
+  </data>
+  <data name="ComponentTtsModel" xml:space="preserve">
+    <value>TTS model: {0}/{1}</value>
+  </data>
+  <data name="Connecting" xml:space="preserve">
+    <value>Connecting…</value>
+  </data>
+  <data name="ConversationHint" xml:space="preserve">
+    <value>What every direction recognizes and translates, in time order. Double-click a row to open its direction's tab (marking misrecognitions and playing audio are there).</value>
+  </data>
+  <data name="ConversationTab" xml:space="preserve">
+    <value>Conversation</value>
+  </data>
+  <data name="CpuThreads" xml:space="preserve">
+    <value>CPU threads</value>
+  </data>
+  <data name="CredentialSaveFailed" xml:space="preserve">
+    <value>Could not save the credentials (Win32 {0})</value>
+  </data>
+  <data name="CsvFileName" xml:space="preserve">
+    <value>transcript_{0}_{1:yyyyMMdd-HHmm}.csv</value>
+  </data>
+  <data name="CsvFileNameAll" xml:space="preserve">
+    <value>transcript_all_{0:yyyyMMdd-HHmm}.csv</value>
+  </data>
+  <data name="CsvFilter" xml:space="preserve">
+    <value>CSV files (*.csv)|*.csv</value>
+  </data>
+  <data name="CsvHeader" xml:space="preserve">
+    <value>No.,Date,Time,Language,Original,Translation,Status</value>
+  </data>
+  <data name="CsvHeaderAll" xml:space="preserve">
+    <value>Date,Time,Direction,No.,Language,Original,Translation,Status</value>
+  </data>
+  <data name="CsvSaveTitle" xml:space="preserve">
+    <value>Save CSV</value>
+  </data>
+  <data name="CsvSaved" xml:space="preserve">
+    <value>Saved {0} rows: {1}</value>
+  </data>
+  <data name="CsvSavedAll" xml:space="preserve">
+    <value>Saved {0} rows.
+{1}</value>
+  </data>
+  <data name="CurrentNoToken" xml:space="preserve">
+    <value>Current: no token</value>
+  </data>
+  <data name="CurrentToken" xml:space="preserve">
+    <value>Current: {0} (Client ID {1})</value>
+  </data>
+  <data name="DefaultDirectionName" xml:space="preserve">
+    <value>Direction</value>
+  </data>
+  <data name="DefaultMeToRemote" xml:space="preserve">
+    <value>Me → Them</value>
+  </data>
+  <data name="DefaultRemoteToMe" xml:space="preserve">
+    <value>Them → Me</value>
+  </data>
+  <data name="DefaultSuffix" xml:space="preserve">
+    <value> (default)</value>
+  </data>
+  <data name="DeleteSavedToken" xml:space="preserve">
+    <value>Delete saved token</value>
+  </data>
+  <data name="DeleteTokenConfirm" xml:space="preserve">
+    <value>Delete the saved service token?</value>
+  </data>
+  <data name="DeviceCpuGpuFailed" xml:space="preserve">
+    <value>CPU · GPU failed</value>
+  </data>
+  <data name="DiagnosticsCheckbox" xml:space="preserve">
+    <value>Diagnostics (save chunk audio and results on this PC)</value>
+  </data>
+  <data name="DiagnosticsFolder" xml:space="preserve">
+    <value>Diagnostics folder</value>
+  </data>
+  <data name="DownloadFailed" xml:space="preserve">
+    <value>Download failed</value>
+  </data>
+  <data name="DownloadInterrupted" xml:space="preserve">
+    <value>{0}: the download was interrupted ({1}/{2} bytes).</value>
+  </data>
+  <data name="DownloadNeededMb" xml:space="preserve">
+    <value>Download needed: about {0:N0} MB</value>
+  </data>
+  <data name="DownloadRequired" xml:space="preserve">
+    <value>Download required items</value>
+  </data>
+  <data name="EmptyResponse" xml:space="preserve">
+    <value>Empty response</value>
+  </data>
+  <data name="Engine" xml:space="preserve">
+    <value>Engine</value>
+  </data>
+  <data name="EngineDescription" xml:space="preserve">
+    <value>STT: {0} | MT: Hy-MT3 1.8B (CPU, {1} threads) | TTS: {2} (CPU)</value>
+  </data>
+  <data name="EngineExited" xml:space="preserve">
+    <value>The {0} engine exited (code {1}). Log: {2}</value>
+  </data>
+  <data name="EngineLocal" xml:space="preserve">
+    <value>Local (this PC)</value>
+  </data>
+  <data name="EngineNameMt" xml:space="preserve">
+    <value>Translation</value>
+  </data>
+  <data name="EngineNotReady" xml:space="preserve">
+    <value>The {0} engine was not ready within 120 seconds.</value>
+  </data>
+  <data name="EngineServer" xml:space="preserve">
+    <value>Server</value>
+  </data>
+  <data name="EnterClientId" xml:space="preserve">
+    <value>Enter the Client ID.</value>
+  </data>
+  <data name="EnterClientSecret" xml:space="preserve">
+    <value>Enter the Client Secret.</value>
+  </data>
+  <data name="EnterServerUrl" xml:space="preserve">
+    <value>Enter a server address starting with http(s)://.</value>
+  </data>
+  <data name="Error" xml:space="preserve">
+    <value>Error</value>
+  </data>
+  <data name="ErrorDetails" xml:space="preserve">
+    <value>{0}
+
+Details: {1}</value>
+  </data>
+  <data name="FatalError" xml:space="preserve">
+    <value>Fatal error</value>
+  </data>
+  <data name="Female" xml:space="preserve">
+    <value>Female</value>
+  </data>
+  <data name="FieldEnglishVoice" xml:space="preserve">
+    <value>English voice</value>
+  </data>
+  <data name="FieldInputKind" xml:space="preserve">
+    <value>Input type</value>
+  </data>
+  <data name="FieldInputLevel" xml:space="preserve">
+    <value>Input level</value>
+  </data>
+  <data name="FieldInputSource" xml:space="preserve">
+    <value>Input source</value>
+  </data>
+  <data name="FieldInterpretedSpeech" xml:space="preserve">
+    <value>Interpreted speech</value>
+  </data>
+  <data name="FieldKoreanVoice" xml:space="preserve">
+    <value>Korean voice</value>
+  </data>
+  <data name="FieldLanguage" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="FieldMaxChunkMs" xml:space="preserve">
+    <value>Max chunk ms</value>
+  </data>
+  <data name="FieldMaxSpeechDelay" xml:space="preserve">
+    <value>Max speech delay (s)</value>
+  </data>
+  <data name="FieldMonitorDevice" xml:space="preserve">
+    <value>Monitor device</value>
+  </data>
+  <data name="FieldMonitorVolume" xml:space="preserve">
+    <value>Monitor volume %</value>
+  </data>
+  <data name="FieldName" xml:space="preserve">
+    <value>Name</value>
+  </data>
+  <data name="FieldOutputDevice" xml:space="preserve">
+    <value>Output device</value>
+  </data>
+  <data name="FieldOutputVolume" xml:space="preserve">
+    <value>Output volume %</value>
+  </data>
+  <data name="FieldSilenceMs" xml:space="preserve">
+    <value>Silence ms</value>
+  </data>
+  <data name="FieldStatus" xml:space="preserve">
+    <value>Status</value>
+  </data>
+  <data name="FieldVadThreshold" xml:space="preserve">
+    <value>VAD threshold (max)</value>
+  </data>
+  <data name="FinishSignInThenStart" xml:space="preserve">
+    <value>Finish signing in in the browser, then start again.</value>
+  </data>
+  <data name="Finishing" xml:space="preserve">
+    <value>Finishing…</value>
+  </data>
+  <data name="FollowNewLines" xml:space="preserve">
+    <value>Follow new lines</value>
+  </data>
+  <data name="GpuAcceleration" xml:space="preserve">
+    <value>GPU acceleration</value>
+  </data>
+  <data name="GpuCheckbox" xml:space="preserve">
+    <value>Run Korean recognition on the GPU (Vulkan) to free the CPU</value>
+  </data>
+  <data name="HintAutoSlower" xml:space="preserve">
+    <value>⏱ Auto-detect makes speech recognition about 0.4 s slower per chunk than a fixed language. If this direction's speaker language is known, choose "Korean → English" or "English → Korean".</value>
+  </data>
+  <data name="HintCableOutput" xml:space="preserve">
+    <value>Interpreted speech goes to the virtual cable. In the meeting app (Zoom, Teams, Discord, …) set the microphone to "CABLE Output". To listen yourself, set the monitor device to your headphones.</value>
+  </data>
+  <data name="HintLoopbackSameDevice" xml:space="preserve">
+    <value>Output to the loopback device itself feeds interpreted speech back into the input. "System audio (except this app)" or half duplex is recommended.</value>
+  </data>
+  <data name="HintNeedsWin10" xml:space="preserve">
+    <value>⚠ This input type needs Windows 10 version 2004 or later.</value>
+  </data>
+  <data name="HintPlaceholder" xml:space="preserve">
+    <value>e.g. 캐츠워즈리서치, 고남현, Whisper</value>
+  </data>
+  <data name="HintRemoteNoSkip" xml:space="preserve">
+    <value>🔒 This output is what the other party hears (virtual cable), so interpreted speech can't be skipped or turned off. When it falls behind, only the speaking rate goes up (local engine up to {0}).</value>
+  </data>
+  <data name="HintSelfExcluded" xml:space="preserve">
+    <value>Interpreted speech played by this app is excluded from the capture, so output to the same speakers does not loop back.</value>
+  </data>
+  <data name="HintTtsOff" xml:space="preserve">
+    <value>🔇 Interpreted speech is off; only subtitles are shown. The local engine skips speech synthesis, which frees up CPU.</value>
+  </data>
+  <data name="Http530TunnelDown" xml:space="preserve">
+    <value>HTTP 530 · Cloudflare tunnel down — the server's watchdog usually restores it within 30–60 seconds</value>
+  </data>
+  <data name="InputCaptureDevice" xml:space="preserve">
+    <value>Recording device (mic / CABLE Output)</value>
+  </data>
+  <data name="InputProcess" xml:space="preserve">
+    <value>Audio of one app</value>
+  </data>
+  <data name="InputRenderLoopback" xml:space="preserve">
+    <value>Playback device loopback</value>
+  </data>
+  <data name="InputSystemExceptSelf" xml:space="preserve">
+    <value>System audio (except this app)</value>
+  </data>
+  <data name="Installed" xml:space="preserve">
+    <value>✅ Installed</value>
+  </data>
+  <data name="Interpreting" xml:space="preserve">
+    <value>Interpreting</value>
+  </data>
+  <data name="KoreanHint" xml:space="preserve">
+    <value>Korean recognition hint</value>
+  </data>
+  <data name="KoreanHintHelp" xml:space="preserve">
+    <value>List names, company names and terms that come up often, separated by commas, and Korean recognition follows their spelling. Near-miss spellings of Hangul terms (3+ syllables) are corrected (e.g. 캐처즈 리서치 → 캐츠워즈리서치).</value>
+  </data>
+  <data name="LangAuto" xml:space="preserve">
+    <value>Auto-detect (about 0.4 s slower per chunk)</value>
+  </data>
+  <data name="LangEnToKo" xml:space="preserve">
+    <value>English → Korean</value>
+  </data>
+  <data name="LangKoToEn" xml:space="preserve">
+    <value>Korean → English</value>
+  </data>
+  <data name="LocalEngine" xml:space="preserve">
+    <value>Local engine</value>
+  </data>
+  <data name="LocalEngineButton" xml:space="preserve">
+    <value>Local engine…</value>
+  </data>
+  <data name="LocalEngineLoading" xml:space="preserve">
+    <value>Loading the local engine…</value>
+  </data>
+  <data name="LocalEngineLogPrefix" xml:space="preserve">
+    <value>Local engine: </value>
+  </data>
+  <data name="LocalEngineNotInstalled" xml:space="preserve">
+    <value>The local engine is not installed. Install it from "Local engine…" at the top.</value>
+  </data>
+  <data name="LocalEngineNotInstalledStatus" xml:space="preserve">
+    <value>⚠ The local engine is not installed — install it from "Local engine…".</value>
+  </data>
+  <data name="LocalEngineNoteMt" xml:space="preserve">
+    <value>Translation: Hy-MT3 1.8B Q4_K_M (llama.cpp). Fewer synthesis steps are faster, more sound better (default 5). </value>
+  </data>
+  <data name="LocalEngineNoteStorage" xml:space="preserve">
+    <value>Models are stored in %LOCALAPPDATA%\SpeedwagonSts and work without the internet once installed.</value>
+  </data>
+  <data name="LocalEngineNoteStt" xml:space="preserve">
+    <value>Speech recognition: large-v3-turbo q8_0 gets Korean loanwords and numbers right but takes about 3.4 s per chunk on this PC (small: 0.5 s). </value>
+  </data>
+  <data name="LocalEnginePreparing" xml:space="preserve">
+    <value>Preparing the local engine… (takes a few seconds the first time)</value>
+  </data>
+  <data name="LocalEngineReady" xml:space="preserve">
+    <value>✅ Local engine ready — {0}</value>
+  </data>
+  <data name="LocalEngineStartFailedPrefix" xml:space="preserve">
+    <value>Local engine failed to start: </value>
+  </data>
+  <data name="LocalEngineStartFailedStatus" xml:space="preserve">
+    <value>❌ Local engine failed to start: </value>
+  </data>
+  <data name="LocalEngineTitle" xml:space="preserve">
+    <value>Local engine (all processing on this PC)</value>
+  </data>
+  <data name="LogAccessSignedIn" xml:space="preserve">
+    <value>✅ Signed in to Cloudflare Access: {0}</value>
+  </data>
+  <data name="LogBadJson" xml:space="preserve">
+    <value>Ignored invalid JSON: {0}</value>
+  </data>
+  <data name="LogBuffersCleared" xml:space="preserve">
+    <value>Cleared the input buffer and the playback queue.</value>
+  </data>
+  <data name="LogChunkError" xml:space="preserve">
+    <value>Error processing chunk {0}: {1}</value>
+  </data>
+  <data name="LogChunkTtsError" xml:space="preserve">
+    <value>Speech synthesis error in chunk {0}: {1}</value>
+  </data>
+  <data name="LogConfigWarning" xml:space="preserve">
+    <value>Settings warning: </value>
+  </data>
+  <data name="LogConnectFailed" xml:space="preserve">
+    <value>Connection failed: {0}</value>
+  </data>
+  <data name="LogConnectFailed530" xml:space="preserve">
+    <value>Connection failed: HTTP 530 (Cloudflare tunnel down) — the server recovers by itself within 30–60 seconds. Retrying.</value>
+  </data>
+  <data name="LogConnectFailedPrefix" xml:space="preserve">
+    <value>Connection failed: </value>
+  </data>
+  <data name="LogConnected" xml:space="preserve">
+    <value>Connected: {0}</value>
+  </data>
+  <data name="LogDeviceListError" xml:space="preserve">
+    <value>Device list error: {0}</value>
+  </data>
+  <data name="LogDiagnosticsFailedPrefix" xml:space="preserve">
+    <value>Could not start diagnostics: </value>
+  </data>
+  <data name="LogDiagnosticsPrefix" xml:space="preserve">
+    <value>Diagnostics: </value>
+  </data>
+  <data name="LogDiagnosticsServerMode" xml:space="preserve">
+    <value> (server mode: the server splits the chunks, so only input.wav is saved)</value>
+  </data>
+  <data name="LogDisconnected" xml:space="preserve">
+    <value>Disconnected: {0}</value>
+  </data>
+  <data name="LogEngineProcessExited" xml:space="preserve">
+    <value>{0} engine process exited (code {1})</value>
+  </data>
+  <data name="LogEventError" xml:space="preserve">
+    <value>Error handling an event: {0}</value>
+  </data>
+  <data name="LogEventErrorPrefix" xml:space="preserve">
+    <value>Error handling an event: </value>
+  </data>
+  <data name="LogGpuSttFallback" xml:space="preserve">
+    <value>Could not start GPU (Vulkan) speech recognition; switching to the CPU: </value>
+  </data>
+  <data name="LogGpuSttStopped" xml:space="preserve">
+    <value>The GPU (Vulkan) speech recognition engine stopped; the CPU will be used from the next start.</value>
+  </data>
+  <data name="LogInput" xml:space="preserve">
+    <value>Input: {0} ({1})</value>
+  </data>
+  <data name="LogInputStopped" xml:space="preserve">
+    <value>Input device stopped: {0}</value>
+  </data>
+  <data name="LogInputVeryQuiet" xml:space="preserve">
+    <value>🎙 The input level is very low (speech peak RMS {0:F4}). Recognition still works but is less accurate — </value>
+  </data>
+  <data name="LogLocalSessionReady" xml:space="preserve">
+    <value>Local session ready ({0})</value>
+  </data>
+  <data name="LogMarked" xml:space="preserve">
+    <value>Marked as misrecognized: #{0} → {1}</value>
+  </data>
+  <data name="LogMonitor" xml:space="preserve">
+    <value>Monitor: {0}</value>
+  </data>
+  <data name="LogMtStart" xml:space="preserve">
+    <value>Starting translation engine: Hy-MT3-1.8B-Q4_K_M</value>
+  </data>
+  <data name="LogNoSkipForRemote" xml:space="preserve">
+    <value>This output goes to the other party, so interpreted speech is never skipped or turned off.</value>
+  </data>
+  <data name="LogOutput" xml:space="preserve">
+    <value>Output: {0}</value>
+  </data>
+  <data name="LogPreviewFailed" xml:space="preserve">
+    <value>Preview failed: {0}</value>
+  </data>
+  <data name="LogRaiseMicVolume" xml:space="preserve">
+    <value>raise this microphone's input volume in the Windows sound settings.</value>
+  </data>
+  <data name="LogReconnectIn" xml:space="preserve">
+    <value>Reconnecting in {0:0.0} s… (attempt {1})</value>
+  </data>
+  <data name="LogServerClosed" xml:space="preserve">
+    <value>The server closed the connection: {0} {1}</value>
+  </data>
+  <data name="LogServerError" xml:space="preserve">
+    <value>Server error (chunk {0}): {1}</value>
+  </data>
+  <data name="LogSessionReady" xml:space="preserve">
+    <value>Session ready (session_id={0})</value>
+  </data>
+  <data name="LogSpeechSkipped" xml:space="preserve">
+    <value>Speech skipped (over the {0} s delay limit): {1}</value>
+  </data>
+  <data name="LogStartFailed" xml:space="preserve">
+    <value>Start failed: {0}</value>
+  </data>
+  <data name="LogStopError" xml:space="preserve">
+    <value>Error while stopping: {0}</value>
+  </data>
+  <data name="LogSttStartCrisp" xml:space="preserve">
+    <value>Starting STT engine: {0} (CrispASR, {1})</value>
+  </data>
+  <data name="LogSttStartLlama" xml:space="preserve">
+    <value>Starting STT engine: {0} (llama.cpp, CPU)</value>
+  </data>
+  <data name="LogSttStartWhisper" xml:space="preserve">
+    <value>Starting STT engine: {0} (audio_ctx {1}, {2})</value>
+  </data>
+  <data name="LogTtsLoad" xml:space="preserve">
+    <value>Loading TTS engine: {0}</value>
+  </data>
+  <data name="Male" xml:space="preserve">
+    <value>Male</value>
+  </data>
+  <data name="MarkMisrecognitionMenu" xml:space="preserve">
+    <value>Mark as misrecognized…</value>
+  </data>
+  <data name="MarkMisrecognitionPrompt" xml:space="preserve">
+    <value>Recognized:
+{0}
+
+Type what was actually said (leave empty if unsure):</value>
+  </data>
+  <data name="MarkMisrecognitionTitle" xml:space="preserve">
+    <value>Mark as misrecognized</value>
+  </data>
+  <data name="MarkSaveFailedPrefix" xml:space="preserve">
+    <value>Could not save the mark: </value>
+  </data>
+  <data name="MarkedMisrecognized" xml:space="preserve">
+    <value>🚩 Marked as misrecognized
+</value>
+  </data>
+  <data name="MaxSpeedSuffix" xml:space="preserve">
+    <value> · speaking rate up to {0:F2}×</value>
+  </data>
+  <data name="MaxSpeedWhenBehind" xml:space="preserve">
+    <value>Fastest speaking rate when behind ×</value>
+  </data>
+  <data name="MessageTooLarge" xml:space="preserve">
+    <value>The message is larger than 16 MiB.</value>
+  </data>
+  <data name="ModelChangeAppliesOnRestart" xml:space="preserve">
+    <value>Model changes apply when interpretation is restarted.</value>
+  </data>
+  <data name="Mp3DecodeFailed" xml:space="preserve">
+    <value>MP3 decoding failed ({0} B): {1}</value>
+  </data>
+  <data name="MtFailedHttp" xml:space="preserve">
+    <value>Translation failed (HTTP {0}): {1}</value>
+  </data>
+  <data name="MultichannelMp3" xml:space="preserve">
+    <value>Multichannel MP3</value>
+  </data>
+  <data name="MuteWhilePlaying" xml:space="preserve">
+    <value>Mute input while speech plays (prevents feedback)</value>
+  </data>
+  <data name="MutedWhilePlayingSuffix" xml:space="preserve">
+    <value> · 🔇 input muted while playing</value>
+  </data>
+  <data name="Needed" xml:space="preserve">
+    <value>Needed</value>
+  </data>
+  <data name="NewDirectionName" xml:space="preserve">
+    <value>Direction {0}</value>
+  </data>
+  <data name="NoVirtualCable" xml:space="preserve">
+    <value>No virtual cable (install VB-Audio Virtual Cable to send interpreted speech to a meeting app)</value>
+  </data>
+  <data name="NoVulkanBuild" xml:space="preserve">
+    <value> (no Vulkan build: tools\build-whisper-vulkan.cmd)</value>
+  </data>
+  <data name="NoVulkanDriver" xml:space="preserve">
+    <value> (no Vulkan driver)</value>
+  </data>
+  <data name="None" xml:space="preserve">
+    <value>(none)</value>
+  </data>
+  <data name="NoneSubtitlesOnly" xml:space="preserve">
+    <value>(none — subtitles only)</value>
+  </data>
+  <data name="NormalSpeedEnglish" xml:space="preserve">
+    <value>Normal speaking rate · English ×</value>
+  </data>
+  <data name="NormalSpeedKorean" xml:space="preserve">
+    <value>Normal speaking rate · Korean ×</value>
+  </data>
+  <data name="NotConnected" xml:space="preserve">
+    <value>(not connected) {0}</value>
+  </data>
+  <data name="NothingRecognizedYet" xml:space="preserve">
+    <value>Nothing has been recognized yet.</value>
+  </data>
+  <data name="OpenDiagnosticsFolder" xml:space="preserve">
+    <value>Open diagnostics folder</value>
+  </data>
+  <data name="OpenFolderFailedPrefix" xml:space="preserve">
+    <value>Could not open the folder: </value>
+  </data>
+  <data name="PlayChunkAudio" xml:space="preserve">
+    <value>Play this chunk's audio</value>
+  </data>
+  <data name="PlaybackAlways" xml:space="preserve">
+    <value>Always play (never skip)</value>
+  </data>
+  <data name="PlaybackFailedPrefix" xml:space="preserve">
+    <value>Playback failed: </value>
+  </data>
+  <data name="PlaybackOff" xml:space="preserve">
+    <value>Off (subtitles only)</value>
+  </data>
+  <data name="PlaybackSkipWhenBehind" xml:space="preserve">
+    <value>Skip when behind (all subtitles shown)</value>
+  </data>
+  <data name="PlayingSuffix" xml:space="preserve">
+    <value> · 🔊 playing</value>
+  </data>
+  <data name="PreviewFailedHttp" xml:space="preserve">
+    <value>Preview failed (HTTP {0}): {1}</value>
+  </data>
+  <data name="ProcessLoopbackNeedsWin10" xml:space="preserve">
+    <value>Process loopback needs Windows 10 version 2004 (19041) or later.</value>
+  </data>
+  <data name="ProcessLoopbackTimeout" xml:space="preserve">
+    <value>Timed out activating process loopback</value>
+  </data>
+  <data name="ProcessNotRunning" xml:space="preserve">
+    <value>No '{0}' process is running.</value>
+  </data>
+  <data name="ProcessStartFailed" xml:space="preserve">
+    <value>Could not start {0}</value>
+  </data>
+  <data name="ProfileKoCohere" xml:space="preserve">
+    <value>Korean: Cohere Transcribe 2 (2B), English: Cohere Nano (recommended)</value>
+  </data>
+  <data name="ProfileKoTurbo" xml:space="preserve">
+    <value>Korean: Whisper large-v3-turbo q8_0, English: small</value>
+  </data>
+  <data name="ProfileSmall" xml:space="preserve">
+    <value>Whisper small for both (fastest · about 0.5 s per chunk, many Korean term errors)</value>
+  </data>
+  <data name="ProfileTurbo" xml:space="preserve">
+    <value>large-v3-turbo q8_0 for both (most accurate · English also about 3 s per chunk)</value>
+  </data>
+  <data name="Reconnecting" xml:space="preserve">
+    <value>Reconnecting… (resumes when connected; speech meanwhile is not interpreted)</value>
+  </data>
+  <data name="RefreshDevices" xml:space="preserve">
+    <value>Refresh devices</value>
+  </data>
+  <data name="RefreshVoices" xml:space="preserve">
+    <value>Refresh voices</value>
+  </data>
+  <data name="Register" xml:space="preserve">
+    <value>🔑 Register</value>
+  </data>
+  <data name="RegisterAgain" xml:space="preserve">
+    <value>Register again (browser sign-in)</value>
+  </data>
+  <data name="RegisterConfirm" xml:space="preserve">
+    <value>Using the server requires registration (Cloudflare Access sign-in).
+Open the browser to sign in?</value>
+  </data>
+  <data name="RegisterTitle" xml:space="preserve">
+    <value>Register</value>
+  </data>
+  <data name="RegisterUsingServiceToken" xml:space="preserve">
+    <value>🔑 Register (service token in use)</value>
+  </data>
+  <data name="RegistrationCancelled" xml:space="preserve">
+    <value>Registration cancelled.</value>
+  </data>
+  <data name="Remove" xml:space="preserve">
+    <value>Remove</value>
+  </data>
+  <data name="RemoveDirectionConfirm" xml:space="preserve">
+    <value>Remove '{0}'?</value>
+  </data>
+  <data name="RemoveSelectedDirection" xml:space="preserve">
+    <value>Remove selected direction</value>
+  </data>
+  <data name="Reset" xml:space="preserve">
+    <value>Reset</value>
+  </data>
+  <data name="Save" xml:space="preserve">
+    <value>Save</value>
+  </data>
+  <data name="SaveAllCsv" xml:space="preserve">
+    <value>Save all as CSV…</value>
+  </data>
+  <data name="SaveConversationCsvTitle" xml:space="preserve">
+    <value>Save the whole conversation as CSV</value>
+  </data>
+  <data name="SaveFailedPrefix" xml:space="preserve">
+    <value>Could not save: </value>
+  </data>
+  <data name="SaveTranscriptCsv" xml:space="preserve">
+    <value>Save transcript as CSV…</value>
+  </data>
+  <data name="SaveTranscriptCsvTitle" xml:space="preserve">
+    <value>Save transcript as CSV</value>
+  </data>
+  <data name="SavedEnterToChange" xml:space="preserve">
+    <value>Saved — enter only to change it</value>
+  </data>
+  <data name="SelectAppToCapture" xml:space="preserve">
+    <value>Select the app to capture.</value>
+  </data>
+  <data name="SelectTabToRemove" xml:space="preserve">
+    <value>Select the tab of the direction to remove first.</value>
+  </data>
+  <data name="Server" xml:space="preserve">
+    <value>Server</value>
+  </data>
+  <data name="ServerAddress" xml:space="preserve">
+    <value>Server address</value>
+  </data>
+  <data name="ServerConnectFailed" xml:space="preserve">
+    <value>❌ Could not connect to the server: </value>
+  </data>
+  <data name="ServerNoPong" xml:space="preserve">
+    <value>The server is not responding (no pong).</value>
+  </data>
+  <data name="ServiceTokenHelp1" xml:space="preserve">
+    <value>For automation and unattended runs. People should use "🔑 Register" (browser sign-in); when registered, that takes priority.
+</value>
+  </data>
+  <data name="ServiceTokenHelp2" xml:space="preserve">
+    <value>Enter the service token you received from the administrator of the server ({0}).
+</value>
+  </data>
+  <data name="ServiceTokenHelp3" xml:space="preserve">
+    <value>The token is kept in Windows Credential Manager on this PC, never in the settings file or diagnostics.
+</value>
+  </data>
+  <data name="ServiceTokenHelp4" xml:space="preserve">
+    <value>Authentication headers are sent only to {0}. If empty, the environment variables CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET are used.</value>
+  </data>
+  <data name="ServiceTokenMenu" xml:space="preserve">
+    <value>Service token (for automation)…</value>
+  </data>
+  <data name="ServiceTokenTitle" xml:space="preserve">
+    <value>Service token (Cloudflare Access, for automation)</value>
+  </data>
+  <data name="SignedIn" xml:space="preserve">
+    <value>Signed in</value>
+  </data>
+  <data name="SourceAppAudio" xml:space="preserve">
+    <value>App audio: {0} (PID {1})</value>
+  </data>
+  <data name="SourceEnvironment" xml:space="preserve">
+    <value>Environment variables</value>
+  </data>
+  <data name="SourceLoopback" xml:space="preserve">
+    <value>Loopback: {0}</value>
+  </data>
+  <data name="SourceSaved" xml:space="preserve">
+    <value>Saved</value>
+  </data>
+  <data name="SourceSignIn" xml:space="preserve">
+    <value>Sign-in</value>
+  </data>
+  <data name="SourceSystemExceptSelf" xml:space="preserve">
+    <value>System audio (except this app)</value>
+  </data>
+  <data name="SpeechRecognition" xml:space="preserve">
+    <value>Speech recognition</value>
+  </data>
+  <data name="SpeechSynthesis" xml:space="preserve">
+    <value>Speech synthesis</value>
+  </data>
+  <data name="Start" xml:space="preserve">
+    <value>Start</value>
+  </data>
+  <data name="StartAll" xml:space="preserve">
+    <value>▶ Start all</value>
+  </data>
+  <data name="StartAnywayQuestion" xml:space="preserve">
+    <value>
+
+Start anyway?</value>
+  </data>
+  <data name="StartFailedTitle" xml:space="preserve">
+    <value>Start failed</value>
+  </data>
+  <data name="Starting" xml:space="preserve">
+    <value>Starting…</value>
+  </data>
+  <data name="StatusDisconnectedLost" xml:space="preserve">
+    <value>Disconnected — result lost</value>
+  </data>
+  <data name="StatusDone" xml:space="preserve">
+    <value>Done</value>
+  </data>
+  <data name="StatusDoneLatency" xml:space="preserve">
+    <value>Done · first speech {0} ms{1}
+STT {2} / MT {3} / TTS {4}</value>
+  </data>
+  <data name="StatusEnglishNotInterpreted" xml:space="preserve">
+    <value>English speech — not interpreted</value>
+  </data>
+  <data name="StatusErrorPrefix" xml:space="preserve">
+    <value>Error: </value>
+  </data>
+  <data name="StatusIgnoredHallucination" xml:space="preserve">
+    <value>🚫 Ignored — judged a silence hallucination (little speech)</value>
+  </data>
+  <data name="StatusKoreanNotInterpreted" xml:space="preserve">
+    <value>Korean speech — not interpreted</value>
+  </data>
+  <data name="StatusNoResponse20s" xml:space="preserve">
+    <value>⚠ No response for over 20 seconds</value>
+  </data>
+  <data name="StatusNoResult" xml:space="preserve">
+    <value>⚠ Received {0} ms of speech but no recognition result</value>
+  </data>
+  <data name="StatusReceived" xml:space="preserve">
+    <value>Received {0} ms ({1})</value>
+  </data>
+  <data name="StatusSpeechSkipped" xml:space="preserve">
+    <value>⏭ Some speech skipped (delay limit)
+</value>
+  </data>
+  <data name="StatusSynthesizing" xml:space="preserve">
+    <value>Synthesizing speech…</value>
+  </data>
+  <data name="StatusTranscribing" xml:space="preserve">
+    <value>Recognizing speech…</value>
+  </data>
+  <data name="StatusTranslating" xml:space="preserve">
+    <value>Translating…</value>
+  </data>
+  <data name="Stop" xml:space="preserve">
+    <value>Stop</value>
+  </data>
+  <data name="StopAll" xml:space="preserve">
+    <value>■ Stop all</value>
+  </data>
+  <data name="StopAllBeforeEngineChange" xml:space="preserve">
+    <value>Stop all interpretation before changing the engine.</value>
+  </data>
+  <data name="StopDirectionFirst" xml:space="preserve">
+    <value>Stop the running direction first.</value>
+  </data>
+  <data name="Stopped" xml:space="preserve">
+    <value>Stopped</value>
+  </data>
+  <data name="Stopping" xml:space="preserve">
+    <value>Stopping…</value>
+  </data>
+  <data name="SttBadResponse" xml:space="preserve">
+    <value>Invalid STT response</value>
+  </data>
+  <data name="SttBothLanguages" xml:space="preserve">
+    <value>Korean·English {0} ({1})</value>
+  </data>
+  <data name="SttFailedHttp" xml:space="preserve">
+    <value>STT failed (HTTP {0}): {1}</value>
+  </data>
+  <data name="SttNotStarted" xml:space="preserve">
+    <value>The STT engine has not started.</value>
+  </data>
+  <data name="SttPerLanguage" xml:space="preserve">
+    <value>Korean {0} ({1}) · English {2} ({3})</value>
+  </data>
+  <data name="SynthesisSteps" xml:space="preserve">
+    <value>Synthesis steps</value>
+  </data>
+  <data name="SystemDefaultPlayback" xml:space="preserve">
+    <value>System default playback device</value>
+  </data>
+  <data name="SystemDefaultRecording" xml:space="preserve">
+    <value>System default recording device</value>
+  </data>
+  <data name="TranslateNow" xml:space="preserve">
+    <value>Translate now</value>
+  </data>
+  <data name="TtsNotLoaded" xml:space="preserve">
+    <value>The TTS engine is not loaded.</value>
+  </data>
+  <data name="TtsSupertonic2" xml:space="preserve">
+    <value>Supertonic 2 (fast · recommended, about 0.3 s per sentence)</value>
+  </data>
+  <data name="TtsSupertonic3" xml:space="preserve">
+    <value>Supertonic 3 (better pronunciation · about 1 s per sentence)</value>
+  </data>
+  <data name="UiLanguageNextStart" xml:space="preserve">
+    <value>The display language changes the next time the app starts.</value>
+  </data>
+  <data name="UiLanguageRestart" xml:space="preserve">
+    <value>The display language changes after a restart. Restart now?</value>
+  </data>
+  <data name="UiLanguageSystem" xml:space="preserve">
+    <value>Windows setting</value>
+  </data>
+  <data name="UiLanguageTitle" xml:space="preserve">
+    <value>Display language</value>
+  </data>
+  <data name="Unregister" xml:space="preserve">
+    <value>Unregister</value>
+  </data>
+  <data name="UnsupportedCaptureFormat" xml:space="preserve">
+    <value>Unsupported capture format: {0}</value>
+  </data>
+  <data name="VirtualCableFound" xml:space="preserve">
+    <value>🔌 Virtual cable: {0}</value>
+  </data>
+  <data name="VoiceAndrew" xml:space="preserve">
+    <value>Andrew · Male · en-US</value>
+  </data>
+  <data name="VoiceAva" xml:space="preserve">
+    <value>Ava · Female · en-US</value>
+  </data>
+  <data name="VoiceBrian" xml:space="preserve">
+    <value>Brian · Male · en-US</value>
+  </data>
+  <data name="VoiceEmma" xml:space="preserve">
+    <value>Emma · Female · en-US</value>
+  </data>
+  <data name="VoiceGuy" xml:space="preserve">
+    <value>Guy · Male · en-US</value>
+  </data>
+  <data name="VoiceHyunsu" xml:space="preserve">
+    <value>Hyunsu (Multilingual) · Male · ko-KR</value>
+  </data>
+  <data name="VoiceInJoon" xml:space="preserve">
+    <value>InJoon · Male · ko-KR</value>
+  </data>
+  <data name="VoiceJenny" xml:space="preserve">
+    <value>Jenny · Female · en-US</value>
+  </data>
+  <data name="VoiceSunHi" xml:space="preserve">
+    <value>SunHi · Female · ko-KR</value>
+  </data>
+  <data name="VoicesLoadFailed" xml:space="preserve">
+    <value>Could not load the voice list (using the default list): </value>
+  </data>
+  <data name="WaitingForRemainingSpeech" xml:space="preserve">
+    <value>Waiting for the remaining speech to be processed…</value>
+  </data>
+  <data name="WarnLoopbackSameAsOutput" xml:space="preserve">
+    <value>The input loopback device is the same as the output (or monitor) device. Interpreted speech may be translated again in an endless loop.</value>
+  </data>
+  <data name="WarnSameCable" xml:space="preserve">
+    <value>You are recording the Output of a virtual cable ({0}) while sending speech to its Input. Interpreted speech will loop back into the input.</value>
+  </data>
+  <data name="WarnServerNotAccessHost" xml:space="preserve">
+    <value>
+⚠ No authentication headers are sent to the current server address ({0}).</value>
+  </data>
+</root>

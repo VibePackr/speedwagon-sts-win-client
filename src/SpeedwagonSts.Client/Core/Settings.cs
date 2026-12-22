@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -29,7 +30,7 @@ public enum InputKind
 
 public sealed class PipelineSettings
 {
-    public string Name { get; set; } = "통역";
+    public string Name { get; set; } = Strings.DefaultDirectionName;
     public InputKind InputKind { get; set; } = InputKind.CaptureDevice;
     /// <summary>MMDevice ID; null = system default.</summary>
     public string? InputDeviceId { get; set; }
@@ -88,12 +89,15 @@ public sealed class AppSettings
     public const string DefaultServerUrl = "https://speedwagon-sts.catswords.net";
 
     const int CurrentVersion = 6;
+    // Names of the two preset directions in settings written before v2 (Korean UI only), for Migrate.
     public const string MeToRemoteName = "나 → 상대방";
     public const string RemoteToMeName = "상대방 → 나";
 
     /// <summary>0 = files written before versioning (missing field).</summary>
     public int SettingsVersion { get; set; }
     public string ServerUrl { get; set; } = DefaultServerUrl;
+    /// <summary>Display language: "" follows Windows, else "en" or "ko" (UI.UiCulture). Applies at the next start.</summary>
+    public string UiLanguage { get; set; } = "";
     /// <summary>"local" = everything on this PC; "server" = speedwagon-sts server.</summary>
     public string EngineMode { get; set; } = "local";
     public Local.LocalEngineSettings Local { get; set; } = new();
@@ -107,6 +111,21 @@ public sealed class AppSettings
 
     public static string FilePath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SpeedwagonSts", "settings.json");
+
+    /// <summary>Only the display language, read before the UI culture is set (Load builds localized default names).</summary>
+    public static string PeekUiLanguage()
+    {
+        try
+        {
+            if (!File.Exists(FilePath)) return "";
+            using var doc = JsonDocument.Parse(File.ReadAllText(FilePath));
+            foreach (var p in doc.RootElement.EnumerateObject())
+                if (string.Equals(p.Name, nameof(UiLanguage), StringComparison.OrdinalIgnoreCase) && p.Value.ValueKind == JsonValueKind.String)
+                    return p.Value.GetString() ?? "";
+        }
+        catch { /* defaults */ }
+        return "";
+    }
 
     public static AppSettings Load()
     {
@@ -184,7 +203,7 @@ public sealed class AppSettings
             {
                 new PipelineSettings
                 {
-                    Name = MeToRemoteName,
+                    Name = Strings.DefaultMeToRemote,
                     SourceLang = "ko",
                     InputKind = InputKind.CaptureDevice,
                     InputDeviceId = null,
@@ -196,7 +215,7 @@ public sealed class AppSettings
                 },
                 new PipelineSettings
                 {
-                    Name = RemoteToMeName,
+                    Name = Strings.DefaultRemoteToMe,
                     SourceLang = "en",
                     InputKind = InputKind.SystemExceptSelf,
                     OutputDeviceId = null,

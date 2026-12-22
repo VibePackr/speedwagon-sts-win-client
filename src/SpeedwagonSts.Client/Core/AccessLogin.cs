@@ -1,3 +1,4 @@
+using SpeedwagonSts.Client.Resources;
 using System.Diagnostics;
 using System.Text.Json.Nodes;
 using NaCl;
@@ -42,14 +43,14 @@ public static class AccessLogin
     /// <summary>Sign in in the default browser. <paramref name="status"/> gets progress text. Returns the application token.</summary>
     public static async Task<string> LoginAsync(Action<string> status, CancellationToken ct)
     {
-        status("Cloudflare Access 확인 중…");
+        status(Strings.AccessChecking);
         var aud = await FetchAudAsync(ct) ?? KnownAud;
         var (secretKey, publicKey) = Curve25519XSalsa20Poly1305.KeyPair();
         var key = Convert.ToBase64String(publicKey).Replace('+', '-').Replace('/', '_'); // Go base64.URLEncoding (padded)
         var url = LoginUrl(key, aud);
         try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
-        catch (Exception) { status("브라우저를 열지 못했습니다. 이 주소를 브라우저에서 여세요: " + url); }
-        status("브라우저에서 Cloudflare Access 로그인을 마치세요… (5분 안에)");
+        catch (Exception) { status(Strings.BrowserOpenFailed + url); }
+        status(Strings.AccessFinishInBrowser);
 
         var deadline = DateTime.UtcNow.AddMinutes(5);
         while (DateTime.UtcNow < deadline)
@@ -62,19 +63,19 @@ public static class AccessLogin
             using (res)
             {
                 if ((int)res.StatusCode >= 500)
-                    throw new InvalidOperationException($"Cloudflare 로그인 서비스 오류 (HTTP {(int)res.StatusCode}).");
+                    throw new InvalidOperationException(string.Format(Strings.AccessServiceError, (int)res.StatusCode));
                 if (res.StatusCode != System.Net.HttpStatusCode.OK) { await Task.Delay(1000, ct); continue; } // not signed in yet
                 var body = await res.Content.ReadAsStringAsync(ct);
                 var serverKey = res.Headers.TryGetValues("service-public-key", out var v) ? v.FirstOrDefault() : null;
-                if (serverKey == null) throw new InvalidOperationException("Cloudflare 로그인 응답에 서명 키가 없습니다.");
+                if (serverKey == null) throw new InvalidOperationException(Strings.AccessNoSigningKey);
                 var json = Open(Convert.FromBase64String(body.Trim()), FromUrlBase64(serverKey), secretKey);
                 var token = (JsonNode.Parse(json) as JsonObject)?["app_token"]?.ToString();
-                if (token == null || !Jwt.IsValid(token)) throw new InvalidOperationException("Cloudflare 로그인 응답에 유효한 토큰이 없습니다.");
+                if (token == null || !Jwt.IsValid(token)) throw new InvalidOperationException(Strings.AccessNoValidToken);
                 CloudflareAccess.SaveUserToken(token);
                 return token;
             }
         }
-        throw new TimeoutException("Cloudflare Access 로그인 시간(5분)이 지났습니다. 다시 시도하세요.");
+        throw new TimeoutException(Strings.AccessTimedOut);
     }
 
     /// <summary>Same URL as cloudflared's buildRequestURL(cli: true, autoClose: true).</summary>
@@ -89,11 +90,11 @@ public static class AccessLogin
     /// <summary>NaCl box open: data = 24-byte nonce ‖ tag ‖ ciphertext (Go box.Open layout).</summary>
     internal static byte[] Open(byte[] data, byte[] senderPublicKey, byte[] secretKey)
     {
-        if (data.Length < 24 + 16) throw new InvalidDataException("Cloudflare 로그인 응답이 너무 짧습니다.");
+        if (data.Length < 24 + 16) throw new InvalidDataException(Strings.AccessResponseTooShort);
         using var box = new Curve25519XSalsa20Poly1305(secretKey, senderPublicKey);
         var plain = new byte[data.Length - 24 - 16];
         if (!box.TryDecrypt(plain, data.AsSpan(24), data.AsSpan(0, 24)))
-            throw new InvalidDataException("Cloudflare 로그인 응답을 복호화하지 못했습니다.");
+            throw new InvalidDataException(Strings.AccessDecryptFailed);
         return plain;
     }
 
