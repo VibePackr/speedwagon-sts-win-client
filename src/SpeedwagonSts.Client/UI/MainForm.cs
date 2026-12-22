@@ -11,6 +11,8 @@ public sealed class MainForm : Form, IPipelineHost
     readonly TextBox _serverUrl = new() { Width = 300 };
     readonly Control[] _serverControls;
     readonly TabControl _tabs = new() { Dock = DockStyle.Fill };
+    readonly ConversationView _conversation = new();
+    readonly TabPage _conversationPage = new("전체 대화");
     readonly ToolStripStatusLabel _health = new() { Text = "", Spring = true, TextAlign = ContentAlignment.MiddleLeft };
     readonly ToolStripStatusLabel _cable = new();
     VoiceCatalog _serverVoices = VoiceCatalog.Fallback;
@@ -66,9 +68,13 @@ public sealed class MainForm : Form, IPipelineHost
         top.Controls.AddRange(_serverControls);
         top.Controls.Add(new Label { Width = 12 });
         top.Controls.Add(Btn("장치 새로고침", (_, _) => { foreach (var p in Panels) if (!p.IsRunning) p.RefreshDevices(); UpdateCableStatus(); }));
-        top.Controls.Add(Btn("＋ 통역 방향 추가", (_, _) => AddPipeline(new PipelineSettings { Name = $"통역 {_tabs.TabCount + 1}" }, select: true)));
+        top.Controls.Add(Btn("＋ 통역 방향 추가", (_, _) => AddPipeline(new PipelineSettings { Name = $"통역 {Panels.Count() + 1}" }, select: true)));
         top.Controls.Add(Btn("선택 방향 삭제", (_, _) => RemoveSelected()));
-        top.Controls.Add(Btn("▶ 모두 시작", async (_, _) => { foreach (var p in Panels.ToList()) await p.StartAsync(); }));
+        top.Controls.Add(Btn("▶ 모두 시작", async (_, _) =>
+        {
+            _tabs.SelectedTab = _conversationPage; // follow the whole conversation while it runs
+            foreach (var p in Panels.ToList()) await p.StartAsync();
+        }));
         top.Controls.Add(Btn("■ 모두 중지", async (_, _) => await Task.WhenAll(Panels.Select(p => p.StopAsync(graceful: true)))));
 
         var status = new StatusStrip();
@@ -81,6 +87,13 @@ public sealed class MainForm : Form, IPipelineHost
 
         // Don't save while tabs are still being created: a partial list would overwrite the file.
         _initializing = true;
+        _conversationPage.Controls.Add(_conversation);
+        _tabs.TabPages.Add(_conversationPage);
+        _conversation.ShowDirection += panel =>
+        {
+            var page = _tabs.TabPages.Cast<TabPage>().FirstOrDefault(t => t.Controls.Count > 0 && t.Controls[0] == panel);
+            if (page != null) _tabs.SelectedTab = page;
+        };
         foreach (var p in _settings.Pipelines.ToList()) AddPipeline(p, select: false);
         _initializing = false;
         UpdateCableStatus();
@@ -109,7 +122,7 @@ public sealed class MainForm : Form, IPipelineHost
         return await Task.Run(() => _engine.Synthesize(text, lang, voice).Wav);
     }
 
-    IEnumerable<PipelinePanel> Panels => _tabs.TabPages.Cast<TabPage>().Select(t => (PipelinePanel)t.Controls[0]);
+    IEnumerable<PipelinePanel> Panels => _tabs.TabPages.Cast<TabPage>().Where(t => t.Controls.Count > 0).Select(t => t.Controls[0]).OfType<PipelinePanel>();
 
     async Task OnShownAsync()
     {
@@ -190,21 +203,26 @@ public sealed class MainForm : Form, IPipelineHost
         panel.TitleChanged += () => page.Text = panel.Settings.Name;
         page.Controls.Add(panel);
         _tabs.TabPages.Add(page);
+        _conversation.Register(panel);
         if (select) _tabs.SelectedTab = page;
         SaveSettings();
     }
 
     void RemoveSelected()
     {
-        if (_tabs.SelectedTab is not { } page) return;
-        var panel = (PipelinePanel)page.Controls[0];
+        if (_tabs.SelectedTab is not { } page || page.Controls.Count == 0 || page.Controls[0] is not PipelinePanel panel)
+        {
+            MessageBox.Show(this, "삭제할 통역 방향의 탭을 먼저 선택하세요.", "삭제", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            return;
+        }
         if (panel.IsRunning)
         {
             MessageBox.Show(this, "실행 중인 통역 방향은 먼저 중지하세요.", "삭제", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
-        if (_tabs.TabCount <= 1) return;
+        if (Panels.Count() <= 1) return;
         if (MessageBox.Show(this, $"'{panel.Settings.Name}'을(를) 삭제할까요?", "삭제", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+        _conversation.Unregister(panel);
         _tabs.TabPages.Remove(page);
         page.Dispose();
         SaveSettings();

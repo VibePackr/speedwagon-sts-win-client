@@ -62,7 +62,7 @@ public sealed class PipelinePanel : UserControl
     readonly Button _export = new() { Text = "인식 내용 CSV 저장…", Width = 140 };
 
     /// <summary>Every recognized row since the app started (the grid keeps only the last <see cref="MaxRows"/>).</summary>
-    sealed class Record
+    public sealed class Record
     {
         public required string No;
         public DateTime Time;
@@ -71,6 +71,14 @@ public sealed class PipelinePanel : UserControl
     readonly Dictionary<(int, int), Record> _history = new();
     readonly List<(int, int)> _historyOrder = new();
     const int MaxHistory = 50_000;
+
+    /// <summary>A row was added or one of its cells changed (UI thread).</summary>
+    public event Action<PipelinePanel, Record>? RecordChanged;
+    /// <summary>A row turned out to be noise and was taken away (UI thread).</summary>
+    public event Action<PipelinePanel, Record>? RecordRemoved;
+
+    /// <summary>Everything recognized in this direction since the app started (rows with text only).</summary>
+    public List<Record> Records => ExportRows();
     readonly ContextMenuStrip _rowMenu = new();
     /// <summary>Rows recorded by a diagnostics run: row key → (run folder, chunk index).</summary>
     readonly Dictionary<(int, int), (string Folder, int Chunk)> _rowDiag = new();
@@ -264,7 +272,9 @@ public sealed class PipelinePanel : UserControl
                 case "src": r.Src = v; break;
                 case "dst": r.Dst = v; break;
                 case "status": r.Status = v; break;
+                default: return;
             }
+            RecordChanged?.Invoke(this, r);
         };
         SetupRowMenu();
 
@@ -815,7 +825,7 @@ public sealed class PipelinePanel : UserControl
                     }
                     else
                     {
-                        if (_history.Remove(key)) _historyOrder.Remove(key);
+                        if (_history.Remove(key, out var gone)) { _historyOrder.Remove(key); RecordRemoved?.Invoke(this, gone); }
                         if (_rows.Remove(key, out var emptyRow) && emptyRow.DataGridView != null)
                             _grid.Rows.Remove(emptyRow); // noise / trailing flush: nothing to show
                     }
@@ -929,14 +939,16 @@ public sealed class PipelinePanel : UserControl
 
     List<Record> ExportRows() => _historyOrder.Select(k => _history[k]).Where(r => r.Src.Length > 0 || r.Dst.Length > 0).ToList();
 
+    /// <summary>One CSV field: quoted when needed, formula-looking text defused for Excel.</summary>
+    internal static string Q(string v)
+    {
+        v = v.Replace("\r\n", "\n").Replace('\r', '\n');
+        if (v.Length > 0 && v[0] is '=' or '+' or '@') v = "'" + v; // don't let Excel run it as a formula
+        return v.IndexOfAny(new[] { ',', '"', '\n' }) >= 0 || v.StartsWith(' ') ? "\"" + v.Replace("\"", "\"\"") + "\"" : v;
+    }
+
     static string BuildCsv(List<Record> rows)
     {
-        static string Q(string v)
-        {
-            v = v.Replace("\r\n", "\n").Replace('\r', '\n');
-            if (v.Length > 0 && v[0] is '=' or '+' or '@') v = "'" + v; // don't let Excel run it as a formula
-            return v.IndexOfAny(new[] { ',', '"', '\n' }) >= 0 || v.StartsWith(' ') ? "\"" + v.Replace("\"", "\"\"") + "\"" : v;
-        }
         var sb = new System.Text.StringBuilder();
         sb.AppendLine("번호,날짜,시각,언어,원문,번역,상태");
         foreach (var r in rows)
@@ -959,9 +971,11 @@ public sealed class PipelinePanel : UserControl
         _rows[key] = row;
         if (!_history.ContainsKey(key))
         {
-            _history[key] = new Record { No = no.ToString()!, Time = DateTime.Now };
+            var rec = new Record { No = no.ToString()!, Time = DateTime.Now };
+            _history[key] = rec;
             _historyOrder.Add(key);
             if (_historyOrder.Count > MaxHistory) { _history.Remove(_historyOrder[0]); _historyOrder.RemoveAt(0); }
+            RecordChanged?.Invoke(this, rec);
         }
         if (_pipeline?.Diagnostics is { } diag || (_transitioning && _diagFolder != null && Settings.Diagnostics))
             _rowDiag[key] = ((_pipeline?.Diagnostics?.Folder) ?? _diagFolder!, chunk);
