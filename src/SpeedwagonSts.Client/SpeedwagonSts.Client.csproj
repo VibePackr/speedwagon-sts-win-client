@@ -19,7 +19,7 @@
     <Authors>Namhyeon Go</Authors>
     <Copyright>Copyright © 2026 Catswords OSS, Namhyeon Go</Copyright>
     <!-- Release builds pass -p:Version from the git tag (v0.2.0 → 0.2.0); assembly / file versions follow it. -->
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <NeutralLanguage>ko-KR</NeutralLanguage>
     <RepositoryUrl>https://github.com/gnh1201/speedwagon-sts-win-client</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
