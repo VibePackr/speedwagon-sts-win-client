@@ -13,6 +13,10 @@ struct BoardView: View {
     @State private var width: CGFloat = 4
     @State private var hideTools = false
     @State private var showingScreen = false
+    private struct Snapshot: Equatable {
+        let drawing: UUID
+        let points, frame, audience: Int
+    }
     private let colors = BoardLinks.colors
     private var drawing: Binding<BoardDrawing> { showingScreen ? $overlay : $paper }
     private func t(_ ko: String, _ en: String) -> String { korean ? ko : en }
@@ -61,6 +65,10 @@ struct BoardView: View {
                     if capture.active { Button(t("화면 중지", "Stop capture")) { capture.stop() } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            if model.links.active && model.links.peers > 0 {
+                Divider()
+                RoomBar(model: model)
+            }
             if !hideTools || model.links.active {
                 Divider()
                 HStack(spacing: 7) {
@@ -86,10 +94,16 @@ struct BoardView: View {
         // Frequent capture and pen updates rebuild the view faster than the send interval.
         // Keep the sender alive as long as there is a participant, across those rebuilds.
         .task(id: model.links.peers > 0) {
+            var previous: Snapshot?
             while !Task.isCancelled, model.links.peers > 0 {
-                // Only the canvas is rasterized. No toolbar, invitation links or other window contents.
-                let render = ImageRenderer(content: surface.frame(width: 1280, height: 720))
-                if let image = render.cgImage { model.links.publish(image) }
+                // Skip both rasterization and network traffic while people talk
+                // over a stationary board. New viewers always receive a snapshot.
+                let current = Snapshot(drawing: drawing.wrappedValue.revision, points: stroke?.points.count ?? 0,
+                                       frame: capture.revision, audience: model.links.audienceRevision)
+                if current != previous {
+                    let render = ImageRenderer(content: surface.frame(width: 1280, height: 720))
+                    if let image = render.cgImage, model.links.publish(image) { previous = current }
+                }
                 try? await Task.sleep(for: .milliseconds(150))
             }
         }

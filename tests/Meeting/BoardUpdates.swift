@@ -19,6 +19,11 @@ import SwiftUI
         view.layoutSubtreeIfNeeded()
         for _ in 0..<30 where frames.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
         guard !frames.isEmpty else { print("FAIL · no initial board frame"); exit(1) }
+        try await Task.sleep(for: .milliseconds(480))
+        guard frames.count == 1 else { print("FAIL · retransmitted stationary board"); exit(1) }
+        client.links.peers = 2
+        for _ in 0..<20 where frames.count == 1 { try await Task.sleep(for: .milliseconds(50)) }
+        guard frames.count == 2, frames.first == frames.last else { print("FAIL · no snapshot for a new viewer"); exit(1) }
         frames.removeAll()
         // Invalidate the view more often than the 150 ms send interval, as live capture does.
         for index in 1...20 {

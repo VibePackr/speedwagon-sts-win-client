@@ -10,21 +10,25 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Threading.Channels;
 using SpeedwagonSts.Client.Core.Local;
 
 namespace SpeedwagonSts.Client.Core;
 
-// Only a flattened image of the board and pen strokes travel over this connection.
-// The interpreter, desktop, file system and app command API are not exposed.
-internal sealed class BoardServer
+// Separate board roles from optional caption and reply permissions. Participant
+// packets never enter the host command channel.
+internal sealed partial class BoardServer
 {
     internal record Stroke(int color, int width, double[][] points);
     public static string TunnelExe => Path.Combine(LocalEngineCatalog.EnginesDir, "cloudflared-2026.12.2", "cloudflared");
-    static readonly byte[] Page = LoadPage();
+    static readonly byte[] Page = Resource("Board.html");
+    static readonly Dictionary<string, byte[]> Scripts = new[] { "Board.js", "Room.js", "Talk.js", "Microphone.js" }
+        .ToDictionary(name => "/" + name, Resource);
     readonly string _viewer = RandomNumberGenerator.GetHexString(48);
     readonly string _editor = RandomNumberGenerator.GetHexString(48);
-    readonly ConcurrentDictionary<WebSocket, Channel<byte[]>> _clients = new();
+    readonly ConcurrentDictionary<WebSocket, BoardPeer> _clients = new();
+    readonly object _gate = new();
+    string? _session;
+    bool _multi;
     readonly SemaphoreSlim _capacity = new(16);
     readonly CancellationTokenSource _stop = new();
     readonly Action<string, object> _notify;
@@ -34,15 +38,17 @@ internal sealed class BoardServer
     public string ViewLink => _origin + "/#" + _viewer;
     public string EditLink => _origin + "/#" + _editor;
 
-    public BoardServer(Action<string, object> notify, bool korean)
+    public BoardServer(Action<string, object> notify, bool korean,
+                       Func<short[]?, string, CancellationToken, Task<string>>? prepare = null)
     {
+        _prepare = prepare;
         _notify = notify;
         _korean = korean;
     }
 
-    static byte[] LoadPage()
+    static byte[] Resource(string name)
     {
-        using var input = Assembly.GetExecutingAssembly().GetManifestResourceStream("Speedwagon.Board.html")!;
+        using var input = Assembly.GetExecutingAssembly().GetManifestResourceStream("Speedwagon." + name)!;
         using var bytes = new MemoryStream();
         input.CopyTo(bytes);
         return bytes.ToArray();
@@ -61,7 +67,17 @@ internal sealed class BoardServer
         }
     }
 
-    public void Stop() => _stop.Cancel();
+    public void Stop()
+    {
+        _stop.Cancel();
+        lock (_gate)
+        {
+            _replyStop?.Cancel();
+            _replyStop?.Dispose();
+            _replyStop = null;
+            _session = _replies = null;
+        }
+    }
 
     public void Publish(IntPtr pointer, int size)
     {
@@ -73,7 +89,57 @@ internal sealed class BoardServer
 
     internal void Publish(byte[] bytes)
     {
-        foreach (var stream in _clients.Values) stream.Writer.TryWrite(bytes);
+        foreach (var peer in _clients.Values) peer.Image(bytes);
+    }
+
+    public void OfferCaptions(string? session, bool multi, string? replies = null)
+    {
+        lock (_gate)
+        {
+            if (_stop.IsCancellationRequested) return;
+            if (!multi || session == null || _prepare == null || string.IsNullOrEmpty(replies)) replies = null;
+            if (_session != session || _replies != replies)
+            {
+                _replyStop?.Cancel();
+                _replyStop?.Dispose();
+                _replyStop = replies == null ? null : CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+                if (_speaker != null) AnnounceSpeaker(null);
+            }
+            _session = session;
+            _replies = replies;
+            _multi = multi;
+            foreach (var peer in _clients.Values) peer.Offer(session, multi, replies);
+        }
+        Listeners();
+    }
+
+    public Dictionary<string, List<Action<string>>> Audience(string? session, string? guest = null,
+        string? replies = null, string[]? hints = null)
+    {
+        var result = new Dictionary<string, List<Action<string>>>();
+        lock (_gate)
+        {
+            if (_stop.IsCancellationRequested || string.IsNullOrEmpty(session) || session != _session) return result;
+            Participant speaker = _presenter;
+            if (guest != null)
+            {
+                var peer = _clients.Values.FirstOrDefault(p => p.Person.id == guest);
+                if (peer == null || replies == null || replies != _replies) return result;
+                speaker = peer.Person;
+            }
+            foreach (var peer in _clients.Values)
+            {
+                if (peer.Subscribe(session, speaker, replies, hints) is not { } subscription) continue;
+                if (!result.TryGetValue(subscription.Code, out var list)) result[subscription.Code] = list = [];
+                list.Add(subscription.Deliver);
+            }
+        }
+        return result;
+    }
+
+    void Listeners()
+    {
+        _notify("listeners", _clients.Values.Select(p => p.Language).Where(s => s.Length > 0).ToArray());
     }
 
     public async Task RunAsync(IPAddress address, bool internet)
@@ -133,7 +199,7 @@ internal sealed class BoardServer
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
         finally
         {
-            _stop.Cancel();
+            Stop();
             listener.Close();
             foreach (var peer in _clients.Keys) peer.Abort();
             if (tunnel != null)
@@ -154,14 +220,17 @@ internal sealed class BoardServer
             response.Headers["Cache-Control"] = "no-store";
             response.Headers["Referrer-Policy"] = "no-referrer";
             response.Headers["X-Content-Type-Options"] = "nosniff";
-            response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self' " +
+            response.Headers["Permissions-Policy"] = "camera=(), geolocation=(), microphone=(self)";
+            response.Headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; worker-src 'self'; style-src 'unsafe-inline'; connect-src 'self' " +
                 (_origin.StartsWith("https:") ? "wss://" : "ws://") + new Uri(_origin).Authority + "; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
             if (request.HttpMethod != "GET" || request.HasEntityBody) { response.StatusCode = 405; return; }
-            if (request.Url?.AbsolutePath == "/")
+            var path = request.Url?.AbsolutePath ?? "";
+            var bytes = path == "/" ? Page : Scripts.GetValueOrDefault(path);
+            if (bytes != null)
             {
-                response.ContentType = "text/html; charset=utf-8";
-                response.ContentLength64 = Page.Length;
-                await response.OutputStream.WriteAsync(Page, ct);
+                response.ContentType = path == "/" ? "text/html; charset=utf-8" : "text/javascript; charset=utf-8";
+                response.ContentLength64 = bytes.Length;
+                await response.OutputStream.WriteAsync(bytes, ct);
                 return;
             }
             if (request.Url?.AbsolutePath != "/board" || !request.IsWebSocketRequest
@@ -177,11 +246,15 @@ internal sealed class BoardServer
             if (!editor && key != _viewer) return;
             await socket.SendAsync(Encoding.ASCII.GetBytes(editor ? "draw" : "view").AsMemory(), WebSocketMessageType.Text, true, lifetime.Token);
             lifetime.CancelAfter(Timeout.Infinite);
-            var queue = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
-            _clients[socket] = queue;
+            var peer = new BoardPeer(Interlocked.Increment(ref _serial));
+            lock (_gate)
+            {
+                _clients[socket] = peer;
+                if (_session != null) peer.Offer(_session, _multi, _replies);
+            }
             _notify("peers", Count);
-            var outgoing = SendFrames(socket, queue.Reader, lifetime.Token);
-            var incoming = ReadStrokes(socket, buffer, editor, lifetime.Token);
+            var outgoing = peer.WriteAsync(socket, lifetime.Token);
+            var incoming = ReadMessages(socket, peer, editor, lifetime.Token);
             await Task.WhenAny(outgoing, incoming);
             lifetime.Cancel();
             socket.Abort();
@@ -193,7 +266,17 @@ internal sealed class BoardServer
         {
             if (socket != null)
             {
-                if (_clients.TryRemove(socket, out _)) _notify("peers", Count);
+                if (_clients.TryRemove(socket, out var previous))
+                {
+                    lock (_gate)
+                    {
+                        previous.Offer(null, false);
+                        if (_speaker == previous) AnnounceSpeaker(null);
+                        if (previous.Joined) Roster();
+                    }
+                    _notify("peers", Count);
+                    Listeners();
+                }
                 socket.Dispose();
             }
             else { try { response.Close(); } catch { } }
@@ -214,12 +297,30 @@ internal sealed class BoardServer
         return 0;
     }
 
-    async Task ReadStrokes(WebSocket socket, byte[] buffer, bool editor, CancellationToken ct)
+    async Task ReadMessages(WebSocket socket, BoardPeer peer, bool editor, CancellationToken ct)
     {
+        var buffer = new byte[514048];  // 12 seconds of PCM16 as Base64, plus a bounded JSON envelope.
         while (true)
         {
             int length = await Receive(socket, buffer, ct);
-            if (!editor || length == 0) return;
+            if (length == 0) return;
+            using var packet = JsonDocument.Parse(buffer.AsMemory(0, length));
+            if (packet.RootElement.ValueKind != JsonValueKind.Object) return;
+            if (packet.RootElement.TryGetProperty("type", out var type))
+            {
+                string? command = type.GetString();
+                if (command == "listen")
+                {
+                    if (length > 256 || !packet.RootElement.TryGetProperty("code", out var code)
+                        || code.GetString() is not { Length: <= 12 } language) return;
+                    if (peer.Select(language)) Listeners();
+                }
+                else if (command == null || length > (command == "voice" ? 514048 : command == "profile" ? 24000 : 8192)
+                         || !await ParticipantMessage(peer, command, packet.RootElement, ct)) return;
+                await Task.Delay(40, ct);
+                continue;
+            }
+            if (!editor || length > 8192) return;
             var stroke = JsonSerializer.Deserialize<Stroke>(buffer.AsSpan(0, length));
             if (stroke == null || stroke.color is < 0 or > 4 || stroke.width is < 2 or > 14 ||
                 stroke.points is not { Length: > 0 and <= 128 } ||
@@ -229,9 +330,4 @@ internal sealed class BoardServer
         }
     }
 
-    static async Task SendFrames(WebSocket socket, ChannelReader<byte[]> queue, CancellationToken ct)
-    {
-        await foreach (var frame in queue.ReadAllAsync(ct))
-            await socket.SendAsync(frame.AsMemory(), WebSocketMessageType.Binary, true, ct);
-    }
 }

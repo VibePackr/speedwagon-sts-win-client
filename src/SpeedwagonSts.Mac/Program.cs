@@ -17,6 +17,11 @@ try
         await SmokeTests.BasicAsync();
         return 0;
     }
+    if (args is ["--test-languages"])
+    {
+        await SmokeTests.LanguagesAsync();
+        return 0;
+    }
     if (args is ["--test-dialogue"])
     {
         await SmokeTests.DialogueAsync();

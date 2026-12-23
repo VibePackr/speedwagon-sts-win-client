@@ -2,15 +2,21 @@ import SwiftUI
 
 // SwiftUI owns the mode. Keep the same NSWindow and audio sessions across size changes.
 struct WindowFrame: NSViewRepresentable {
+    static let drawerSpace: CGFloat = 312
     var mini: Bool
+    var drawer: Bool
 
     final class Anchor: NSView {
         private var restore: NSRect?
         private var applied: Bool?
+        private var showingDrawer = false
+        private var growth: CGFloat = 0
+        private var shift: CGFloat = 0
 
-        func configure(_ mini: Bool) {
-            guard let window, applied != mini else { return }
+        func configure(_ mini: Bool, drawer: Bool) {
+            guard let window, applied != mini || (!mini && drawer != showingDrawer) else { return }
             let initial = applied == nil
+            let returning = applied == true
             applied = mini
             // The transparent space around the fairy must not get a system rim or frame shadow.
             window.styleMask.remove(.titled)
@@ -27,20 +33,38 @@ struct WindowFrame: NSViewRepresentable {
             window.level = mini ? .floating : .normal
             window.minSize = mini ? NSSize(width: 314, height: 135) : NSSize(width: 560, height: 475)
             let frame = window.frame
-            if mini { restore = frame }
-            let size: NSSize
-            if mini { size = NSSize(width: 368, height: 153) }
-            else if let restore { size = restore.size }
-            else if initial && (frame.width > 970 || frame.width < 560) { size = NSSize(width: 640, height: 580) }
-            else { return }
-            let proposed = NSRect(x: frame.midX - size.width / 2, y: frame.maxY - size.height, width: size.width, height: size.height)
+            var proposed = frame
+            if mini {
+                restore = frame
+                proposed = NSRect(x: frame.midX - 184, y: frame.maxY - 153, width: 368, height: 153)
+            } else {
+                if returning, let restore {
+                    proposed = NSRect(x: frame.midX - restore.width / 2, y: frame.maxY - restore.height,
+                                      width: restore.width, height: restore.height)
+                } else if initial && (frame.width > 970 || frame.width < 560) {
+                    proposed = NSRect(x: frame.midX - 320, y: frame.maxY - 580, width: 640, height: 580)
+                }
+                if showingDrawer != drawer {
+                    showingDrawer = drawer
+                    if drawer {
+                        let screen = window.screen?.visibleFrame ?? frame
+                        growth = max(0, min(WindowFrame.drawerSpace, screen.width - proposed.width))
+                        shift = max(0, proposed.maxX + growth - screen.maxX)
+                        proposed.origin.x -= shift
+                        proposed.size.width += growth
+                    } else {
+                        proposed.size.width = max(560, proposed.width - growth)
+                        proposed.origin.x += shift
+                    }
+                }
+            }
             window.setFrame(window.constrainFrameRect(proposed, to: window.screen), display: true)
         }
     }
 
     func makeNSView(context: Context) -> Anchor { Anchor() }
     func updateNSView(_ view: Anchor, context: Context) {
-        DispatchQueue.main.async { [weak view] in view?.configure(mini) }
+        DispatchQueue.main.async { [weak view] in view?.configure(mini, drawer: drawer) }
     }
 }
 

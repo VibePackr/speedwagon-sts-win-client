@@ -13,7 +13,9 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
     var singleID: Int?
     var replaying: UUID?
     var history: [Line] = []
-    private var conversation: ConversationSpan?
+    var conversation: ConversationSpan?
+    let languages: [CaptionLanguage]
+    var selectedLanguages = Set<String>()
     var reports = [MeetingReport]()
     var logs: [String] = []
     var jobs: Set<String> = []
@@ -27,11 +29,13 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
     var apps = [String: String]()
     var selection: Int? = -1
     var follow = true
+    let converter = Converter()
     let links: BoardLinks
     private let callback: SendCommand
 
     init(_ initial: Initial, frame: @escaping SendFrame = { _, _ in }, _ callback: @escaping SendCommand) {
         links = BoardLinks(frame)
+        languages = initial.languages ?? []
         self.callback = callback
         settings = initial.settings
         korean = initial.korean
@@ -63,7 +67,7 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
         message["action"] = action
         message["id"] = id
         do {
-            if ["save", "start", "single", "install", "preview", "health"].contains(action) {
+            if ["save", "start", "single", "install", "preview", "health", "offerCaptions"].contains(action) {
                 message["settings"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(settings))
             }
             let data = try JSONSerialization.data(withJSONObject: message)
@@ -106,7 +110,7 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
 
     func start(_ id: Int) {
         guard sessions[id] == nil else { return }
-        if sessions.isEmpty { conversation = ConversationSpan() }
+        if conversation == nil { conversation = ConversationSpan() }
         sessions[id] = Session()
         send("start", id)
     }
@@ -153,7 +157,12 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
             return try? JSONDecoder().decode(type, from: bytes)
         }
         switch kind {
-        case "board": links.receive(fields)
+        case "board":
+            guard let room = links.room, fields["room"] as? String == room else { return }
+            links.receive(fields)
+            if fields["type"] as? String == "reply", let data = fields["data"] as? [String: Any] { receiveReply(data) }
+            if fields["type"] as? String == "ended" { finishIfIdle() }
+        case "caption": receiveCaption(fields)
         case "networks": links.addresses = value as? [String] ?? []
         case "installation":
             if let status = decode(Installation.self) { installation = status }
@@ -171,17 +180,11 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
             sessions[id]?.folder = fields["folder"] as? String
         case "state": sessions[id]?.state = text
         case "stopped":
-            sessions[id] = nil
-            if singleID == id { singleID = nil }
-            if sessions.isEmpty, let span = conversation {
-                conversation = nil
-                if let input = span.finish(history) {
-                    let report = MeetingReport(input, korean: korean)
-                    reports.insert(report, at: 0)
-                    if reports.count > 10 { reports.removeLast().cancel() }
-                    report.write()
-                }
-            }
+            guard sessions.removeValue(forKey: id) != nil else { return }
+            let phrase = singleID == id
+            if phrase { singleID = nil }
+            if sessions.isEmpty, !phrase, links.grant != nil { offerCaptions(false) }
+            finishIfIdle()
         case "level":
             sessions[id]?.level = fields["level"] as? Double ?? 0
             sessions[id]?.muted = fields["muted"] as? Bool ?? false
@@ -227,16 +230,31 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
             line.language = fields["language"] as? String ?? ""
             line.source = text.isEmpty ? fields["raw_text"] as? String ?? "" : text
             if line.source.isEmpty { history.remove(at: i); return }
-            if text.isEmpty { line.status = t("인식 제외", "Filtered") }
+            // Run once when the recognizer commits this utterance. Display only.
+            // Never modify source text, translation, CSV, TTS or report input.
+            line.quantities = line.recognized ? CaptionConversion.read(text) : []
+            if line.recognized {
+                line.captionGrant = links.grant
+                line.targets = extraLanguages(excluding: line.language)
+            }
+            if !line.recognized { line.status = t("인식 제외", "Filtered") }
         case "translation_delta": line.text += fields["delta"] as? String ?? ""
         case "translation":
+            let from = fields["source_lang"] as? String ?? ""
+            let to = fields["target_lang"] as? String ?? ""
+            guard !line.finalized else { return }
             line.text = text
             line.finalized = true
-            line.warning = CaptionCheck.warning(line.source, text, korean: korean)
-            line.language = (fields["source_lang"] as? String ?? "") + " → " + (fields["target_lang"] as? String ?? "")
-        case "same_language": line.status = t("같은 언어 · 통역 생략", "Same language")
+            line.warning = numberWarning(line)
+            line.language = from + " → " + to
+            if line.recognized && !text.isEmpty { shareCaption(line, from: from, to: to) }
+        case "same_language":
+            line.targets.removeAll()
+            line.status = t("같은 언어 · 통역 생략", "Same language")
         case "playback_skipped": line.skipped = true
-        case "error": line.status = fields["message"] as? String ?? ""
+        case "error":
+            if !line.finalized { line.targets.removeAll() }
+            line.status = fields["message"] as? String ?? ""
         case "chunk_done":
             if let ms = fields["latency_ms"] as? [String: Any] {
                 line.status = ["stt", "mt", "tts"].compactMap { key in

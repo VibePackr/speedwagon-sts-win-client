@@ -7,22 +7,27 @@ app="$PWD/dist/Speedwagon STS.app"
 out="$app/Contents/MacOS"
 exe="$out/SpeedwagonSTS"
 case "$mode" in
-    run|--debug|--verify|--logs|--telemetry|--build|--test|--test-local|--test-report|--test-dialogue) ;;
-    *) echo "Usage: $0 [--build|--test|--test-local|--test-report|--test-dialogue|--verify|--debug|--logs|--telemetry]" >&2; exit 2 ;;
+    run|--debug|--verify|--logs|--telemetry|--build|--test|--test-local|--test-report|--test-dialogue|--test-languages) ;;
+    *) echo "Usage: $0 [--build|--test|--test-local|--test-report|--test-dialogue|--test-languages|--verify|--debug|--logs|--telemetry]" >&2; exit 2 ;;
 esac
 mkdir -p .build dist
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/clang"
 export DOTNET_CLI_HOME="$PWD/.build/home" NUGET_PACKAGES="$PWD/.build/packages"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false
 if [[ "$mode" == --test || "$mode" == --test-report || "$mode" == --test-dialogue ]]; then
-    swiftc -target arm64-apple-macos14.0 "$mac/Models/Settings.swift" "$mac/Services/ReportWriter.swift" \
+    swiftc -target arm64-apple-macos14.0 "$mac"/Models/{Measure,Settings}.swift "$mac/Services/ReportWriter.swift" "$mac/Services/ReportEvidence.swift" \
         "$mac/Services/ReportDocument.swift" tests/Report/main.swift -o .build/ReportTests
     .build/ReportTests "$mode"
     if [[ "$mode" == --test-report ]]; then exit 0; fi
     swiftc -target arm64-apple-macos14.0 "$mac"/Models/*.swift "$mac"/Stores/*.swift \
-        "$mac"/Services/{BoardCapture,Devices,CaptionCheck,ReportDocument,ReportWriter,Transcript}.swift \
-        "$mac"/Views/{BoardView,ConsoleSurface,LinkControl}.swift tests/Meeting/*.swift -o .build/MeetingTests
+        "$mac"/Services/{BoardCapture,Devices,CaptionCheck,CaptionConversion,SpokenNumbers,ExchangeRates,ReportDocument,ReportEvidence,ReportWriter,Transcript}.swift \
+        "$mac"/Views/{BoardView,ConsoleSurface,LinkControl,Participants}.swift tests/Meeting/*.swift -o .build/MeetingTests
     .build/MeetingTests
+    if command -v node >/dev/null 2>&1; then
+        node tests/Meeting/RoomChecks.cjs
+    else
+        echo "SKIP · Node.js unavailable for browser microphone tests"
+    fi
     swiftc "$mac/Services/CaptionCheck.swift" tests/macOS/main.swift -o .build/CaptionCheckTests
     .build/CaptionCheckTests
     swiftc "$mac/Services/ReadAloud.swift" tests/ReadAloud/main.swift -o .build/VoiceTests
@@ -51,7 +56,7 @@ nm -gU "$bin/libSpeedwagonMac.dylib" | grep " _sw_run$" >/dev/null
 # Run tests in the signed staging bundle. Replacing a live app can break sign-in.
 "$bin/SpeedwagonSTS" --test-access
 case "$mode" in
-    --test|--test-local) "$bin/SpeedwagonSTS" "$mode"; exit 0 ;;
+    --test|--test-local|--test-languages) "$bin/SpeedwagonSTS" "$mode"; exit 0 ;;
     --test-dialogue) "$bin/SpeedwagonSTS" "$mode"; .build/MeetingTests --test-dialogue; exit 0 ;;
 esac
 

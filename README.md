@@ -10,6 +10,8 @@
 | 회의에서 내 말과 상대방의 말 통역하기 | [마이크와 출력 장치 연결하기](README.ko.md#양방향-회의) |
 | 대화가 끝난 뒤 정리하기 | [자막 CSV와 보고서 PDF 저장하기](docs/macOS.md#대화-보고서) |
 | 화면에 함께 그림 그리기 | [공유 보드 열기](docs/macOS.md#화면-공유와-화이트보드) |
+| 참가자마다 원하는 언어로 듣고 답하기 | [다국어 회의 시작하기](docs/macOS.md#다국어-자막과-참가자-답변) |
+| 대화에 나온 피트와 달러를 미터와 원으로 보기 | [자막 자동 환산과 오른쪽 변환기](docs/macOS.md#환율과-단위-변환) |
 
 ## Mac에서 시작하기
 
@@ -36,6 +38,8 @@ open "dist/Speedwagon STS.app"
 This branch contains the Korean ↔ English interpreter for Apple Silicon Macs running macOS 14 or later. Install Xcode and the .NET 10 SDK, then run the commands above. The app uses a local development signature.
 
 Choose **On device → Download** in engine settings. Use **One phrase** to try microphone input. For video captions, select your browser under **Input → Audio → One app**, choose **English → Korean** and **Captions only**, then start just that direction. For a two-way meeting, check both sets of devices before choosing **Start all**.
+
+The globe adds subtitles for this Mac. Use **Convert** (⇧⌘U) for currency and units. A **Board** link (⇧⌘B) shares the canvas. Turn on captions and replies separately. With local models installed, guests can type or hold the microphone button for up to 12 seconds on HTTPS. Choose a local browser voice to hear new captions. Anyone with either link can see shared material. End sharing when done.
 
 [Original project](https://github.com/gnh1201/speedwagon-sts-win-client) · [Windows documentation](https://github.com/VibePackr/speedwagon-sts-win-client/blob/main/README.md)
 

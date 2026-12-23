@@ -4,7 +4,8 @@ import ScreenCaptureKit
 
 // This video-only stream belongs to the board. It is never connected to the interpreter.
 @MainActor final class BoardCapture: NSObject, ObservableObject, SCContentSharingPickerObserver, SCStreamOutput, SCStreamDelegate {
-    @Published private(set) var frame: CGImage?
+    private(set) var revision = 0
+    @Published private(set) var frame: CGImage? { didSet { revision &+= 1 } }
     @Published private(set) var active = false
     @Published private(set) var choosing = false
     @Published var failure: String?

@@ -12,7 +12,7 @@ struct InstallButton: View {
             }.frame(maxWidth: 320)
         } else if model.installation.count > 0 {
             Button(t("다운로드", "Download") + " · " + model.installation.size) { model.send("install") }
-                .buttonStyle(.borderedProminent).disabled(model.locked)
+                .buttonStyle(.borderedProminent).disabled(model.engineLocked)
         } else {
             Label(t("설치 완료", "Installed"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         }
@@ -30,7 +30,7 @@ struct SettingsView: View {
                 Picker(t("통역 엔진", "Engine"), selection: $model.settings.engineMode) {
                     Text(t("로컬", "On device")).tag("local")
                     Text(t("서버", "Server")).tag("server")
-                }.pickerStyle(.segmented).disabled(model.locked)
+                }.pickerStyle(.segmented).disabled(model.engineLocked)
                 Picker(t("표시 언어 (재시작 후 적용)", "Display language (restart)"), selection: $model.settings.uiLanguage) {
                     Text(t("시스템 설정", "System")).tag("")
                     Text("한국어").tag("ko")
@@ -59,7 +59,7 @@ struct SettingsView: View {
 
     @ViewBuilder var server: some View {
         Section {
-            TextField(t("서버 주소", "Server URL"), text: $model.settings.serverUrl).disabled(model.locked)
+            TextField(t("서버 주소", "Server URL"), text: $model.settings.serverUrl).disabled(model.engineLocked)
             Button(t("서버 및 음성 목록 확인", "Check server and voices")) { model.send("health") }.disabled(!model.jobs.isEmpty)
             if !model.health.isEmpty { Text(model.health).font(.caption).textSelection(.enabled) }
         }
@@ -72,7 +72,7 @@ struct SettingsView: View {
                 HStack {
                     Button(t("브라우저로 로그인", "Sign in with browser")) { model.send("login") }
                     Button(t("로그아웃 및 토큰 삭제", "Sign out & remove tokens")) { model.send("logout") }
-                }.disabled(model.locked)
+                }.disabled(model.engineLocked)
             }
             DisclosureGroup(t("서비스 토큰", "Service token")) {
                 TextField("Client ID", text: $clientID)
@@ -80,7 +80,7 @@ struct SettingsView: View {
                 Button(t("키체인에 저장", "Save to Keychain")) {
                     model.send("service", -1, ["clientId": clientID, "secret": secret])
                     secret = ""
-                }.disabled(clientID.isEmpty || secret.isEmpty || model.locked)
+                }.disabled(clientID.isEmpty || secret.isEmpty || model.engineLocked)
             }
             Text(t("인증 정보는 speedwagon-sts.catswords.net에만 전송합니다.",
                    "Credentials are sent only to speedwagon-sts.catswords.net.")).font(.caption).foregroundStyle(.secondary)
@@ -104,10 +104,9 @@ private struct LocalSettings: View {
                 Text("Supertonic 2").tag("supertonic-2")
                 Text("Supertonic 3").tag("supertonic-3")
             }
-            Toggle(t("한국어 인식에 Metal 사용", "Use Metal for Korean recognition"), isOn: $options.sttGpu)
-                .disabled(options.sttModel == "small")
+            Toggle(t("인식 및 번역에 Metal 사용", "Use Metal for recognition and translation"), isOn: $options.sttGpu)
             Stepper(t("CPU 스레드", "CPU threads") + "  \(options.threads)", value: $options.threads, in: 1...16)
-        }.disabled(model.locked)
+        }.disabled(model.engineLocked)
         Section {
             HStack {
                 Text("Hy-MT3 1.8B · Q4_K_M").foregroundStyle(.secondary)

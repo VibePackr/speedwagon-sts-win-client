@@ -34,6 +34,22 @@ public sealed class LocalEngineHost : IAsyncDisposable
     int _llamaPort;
 
     bool _vulkanFailed;
+#if MACOS
+    bool _mtMetalFailed;
+    bool _mtMetal;
+
+    void StartMacTranslator(LocalEngineSettings settings)
+    {
+        Kill(ref _llama);
+        _llamaPort = FreePort();
+        _mtMetal = settings.SttGpu && !_mtMetalFailed;
+        RaiseLog($"{Strings.LogMtStart} · {(_mtMetal ? "Metal" : "CPU")}");
+        // 2048 tokens per slot. Speech uses slots 0–1 and additional subtitles 2–3.
+        _llama = StartProcess(LocalEngineCatalog.LlamaServerExe,
+            $"-m \"{LocalEngineCatalog.MtModelPath}\" -t {settings.Threads} -c 8192 -np 4 -ngl {(_mtMetal ? 50 : 0)} --jinja --no-webui " +
+            $"--host 127.0.0.1 --port {_llamaPort}", "llama");
+    }
+#endif
 
     WhisperProc StartWhisper(SttModelInfo stt, int ctx, int threads, bool gpu)
     {
@@ -42,6 +58,9 @@ public sealed class LocalEngineHost : IAsyncDisposable
 #if MACOS
         if (!stt.IsLlama)
         {
+            // A first guest reply must not restart the recognizer while the
+            // host is speaking. Cohere ignores -ac. Size Whisper for a 12 s turn.
+            ctx = stt.IsCohere ? int.MaxValue : Math.Max(ctx, 12000 / 20 + 64);
             string backend = stt.IsCohere ? "cohere_v2" : $"whisper -ac {ctx} -bo 1 -bs 1";
             RaiseLog($"CrispASR · {stt.File} · {(gpu ? "Metal" : "CPU")}");
             var crisp = StartProcess(LocalEngineCatalog.CrispAsrExe,
@@ -122,7 +141,11 @@ public sealed class LocalEngineHost : IAsyncDisposable
                 ? string.Format(Strings.SttBothLanguages, Name(p.KoModel), Dev(p.KoModel))
                 : string.Format(Strings.SttPerLanguage, Name(p.KoModel), Dev(p.KoModel), Name(p.EnModel), Dev(p.EnModel));
             int threads = Settings.Threads;
-            return string.Format(Strings.EngineDescription, stt, threads, LocalEngineCatalog.Tts(Settings.TtsModel).Id);
+            var label = string.Format(Strings.EngineDescription, stt, threads, LocalEngineCatalog.Tts(Settings.TtsModel).Id);
+#if MACOS
+            if (_mtMetal) return Regex.Replace(label, @"Hy-MT3 1\.8B \([^)]+\)", "Hy-MT3 1.8B (Metal)");
+#endif
+            return label;
         }
     }
 
@@ -155,6 +178,9 @@ public sealed class LocalEngineHost : IAsyncDisposable
             }
             if (restartAll || _llama is not { HasExited: false })
             {
+#if MACOS
+                StartMacTranslator(s);
+#else
                 Kill(ref _llama);
                 _llamaPort = FreePort();
                 RaiseLog(Strings.LogMtStart);
@@ -162,6 +188,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
                 _llama = StartProcess(LocalEngineCatalog.LlamaServerExe,
                     $"-m \"{LocalEngineCatalog.MtModelPath}\" -t {s.Threads} -c 4096 -np 2 -ngl 0 --jinja --no-webui " +
                     $"--host 127.0.0.1 --port {_llamaPort}", "llama");
+#endif
             }
             if (restartAll || _tts == null)
             {
@@ -185,7 +212,17 @@ public sealed class LocalEngineHost : IAsyncDisposable
                     await WaitReadyAsync(cpu.ReadyUrl, cpu.Process, "STT", ct);
                 }
             }
+#if MACOS
+            try { await WaitReadyAsync($"http://127.0.0.1:{_llamaPort}/health", _llama!, Strings.EngineNameMt, ct); }
+            catch (Exception ex) when (_mtMetal && !ct.IsCancellationRequested && ex is InvalidOperationException or TimeoutException)
+            {
+                _mtMetalFailed = true;
+                StartMacTranslator(s);
+                await WaitReadyAsync($"http://127.0.0.1:{_llamaPort}/health", _llama!, Strings.EngineNameMt, ct);
+            }
+#else
             await WaitReadyAsync($"http://127.0.0.1:{_llamaPort}/health", _llama!, Strings.EngineNameMt, ct);
+#endif
         }
         finally { _startLock.Release(); }
     }
@@ -280,13 +317,23 @@ public sealed class LocalEngineHost : IAsyncDisposable
 #endif
 
     /// <summary>Stream a translation; onDelta receives text pieces as they are generated.</summary>
-    public async Task<string> TranslateAsync(string text, string targetLang, Action<string> onDelta, CancellationToken ct)
+    public Task<string> TranslateAsync(string text, string targetLang, Action<string> onDelta, CancellationToken ct) =>
+        TranslateTextAsync(text, targetLang == "ko" ? "Korean" : "English", targetLang == "ko" ? 0 : 1, onDelta, ct);
+
+#if MACOS
+    internal Task<string> TranslateCaptionAsync(string text, CaptionLanguage language, int lane, CancellationToken ct)
     {
-        string target = targetLang == "ko" ? "Korean" : "English";
+        if (lane is not (0 or 1)) throw new ArgumentOutOfRangeException(nameof(lane));
+        return TranslateTextAsync(text, language.Name, 2 + lane, _ => { }, ct);
+    }
+#endif
+
+    async Task<string> TranslateTextAsync(string text, string target, int slot, Action<string> onDelta, CancellationToken ct)
+    {
         // Official Hy-MT3 default-translation prompt (no system prompt).
         var prompt = $"Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}";
 #if MACOS
-        prompt = References(text, targetLang == "ko") + prompt;
+        if (slot < 2) prompt = References(text, slot == 0) + prompt;
 #endif
         var req = new JsonObject
         {
@@ -298,7 +345,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
             ["max_tokens"] = Math.Clamp(text.Length * 4, 64, 400),
             ["cache_prompt"] = true,
             // One slot per direction: the fixed instruction prefix stays in that slot's KV cache.
-            ["id_slot"] = targetLang == "ko" ? 0 : 1,
+            ["id_slot"] = slot,
         };
         using var msg = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{_llamaPort}/v1/chat/completions")
         {
@@ -319,11 +366,11 @@ public sealed class LocalEngineHost : IAsyncDisposable
         }
         var result = sb.ToString().Trim();
 #if MACOS
-        if (IsReferenceText(text) && IsReferenceText(result))
+        if (slot < 2 && IsReferenceText(text) && IsReferenceText(result))
         {
             lock (_examples)
             {
-                _examples.Enqueue(targetLang == "ko" ? (text, result) : (result, text));
+                _examples.Enqueue(slot == 0 ? (text, result) : (result, text));
                 if (_examples.Count > 8) _examples.Dequeue();
             }
         }

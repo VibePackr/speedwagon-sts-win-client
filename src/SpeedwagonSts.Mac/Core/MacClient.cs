@@ -16,6 +16,15 @@ internal sealed class MacClient
     delegate void Frame(IntPtr data, int length);
     [DllImport(Native.Library)] static extern void sw_run(string initial, Command callback, Frame frame);
     volatile BoardServer? _board;
+    string? _room;
+    readonly CaptionRelay _captions;
+
+    public MacClient()
+    {
+        _host.Settings = _settings.Local;
+        _captions = new CaptionRelay(_host.TranslateCaptionAsync,
+            (row, code, text) => Post("caption", new { row, code, text }));
+    }
     [DllImport(Native.Library)] static extern void sw_post(string json);
 
     static readonly JsonSerializerOptions Json = new()
@@ -46,9 +55,10 @@ internal sealed class MacClient
         sw_run(JsonSerializer.Serialize(new
         {
             settings = _settings, korean = Korean, voices = VoiceCatalog.Fallback.Voices,
-            installation = Installation(), root = LocalEngineCatalog.Root,
+            installation = Installation(), root = LocalEngineCatalog.Root, languages = CaptionLanguage.All,
         }, Json), callback, frame);
         _board?.Stop();
+        _captions.Dispose();
         GC.KeepAlive(frame);
         GC.KeepAlive(callback);
     }
@@ -79,7 +89,29 @@ internal sealed class MacClient
                 {
                     case "networks": Post("networks", BoardServer.Addresses().Select(a => a.ToString()).Distinct()); break;
                     case "share": ShareBoard(message.Str("room")!, message.Str("address")!); break;
-                    case "unshare": _board?.Stop(); _board = null; break;
+                    case "unshare": _board?.Stop(); _board = null; _room = null; break;
+                    case "presenter":
+                        if (_room != null && _room == message.Str("room"))
+                            _board?.Presenter(message.Str("name") ?? "", message.Str("pixels") ?? "");
+                        break;
+                    case "offerCaptions":
+                        if (_room != null && _room == message.Str("room"))
+                            _board?.OfferCaptions(message.Str("grant"), _settings.EngineMode == "local", message.Str("permit"));
+                        break;
+                    case "guestCaption":
+                        _captions.Guest(message.Str("row")!, message.Str("source")!, message.Str("from")!, message.Str("to")!,
+                            message["targets"]?.Deserialize<string[]>() ?? [],
+                            _board?.Audience(message.Str("grant"), message.Str("guest"), message.Str("permit"),
+                                message["hints"]?.Deserialize<string[]>()) ?? [],
+                            _settings.EngineMode == "local" && _host.IsRunning);
+                        break;
+                    case "caption":
+                        var participants = _board?.Audience(message.Str("grant"), hints: message["hints"]?.Deserialize<string[]>()) ?? [];
+                        var selected = message["targets"]?.Deserialize<string[]>() ?? [];
+                        _captions.Publish(message.Str("row")!, message.Str("source")!, message.Str("from")!,
+                            message.Str("translation")!, message.Str("to")!, selected, participants,
+                            _settings.EngineMode == "local" && _host.IsRunning);
+                        break;
                     case "start": await Start(id, false); break;
                     case "single": await Start(id, true); break;
                     case "finish":
@@ -125,10 +157,21 @@ internal sealed class MacClient
         }
     }
 
+    async Task<string> PrepareReply(short[]? audio, string code, CancellationToken ct)
+    {
+        var snapshot = _settings;
+        if (snapshot.EngineMode != "local") throw new InvalidOperationException();
+        await _host.EnsureStartedAsync(Math.Max(12000, snapshot.Pipelines.Max(p => p.MaxChunkMs)), ct);
+        if (audio == null) return "";
+        var result = await _host.TranscribeAsync(audio, code, ct);
+        return result.Text;
+    }
+
     void ShareBoard(string room, string address)
     {
         _board?.Stop();
-        var board = _board = new BoardServer((type, data) => Post("board", new { room, type, data }), Korean);
+        _room = room;
+        var board = _board = new BoardServer((type, data) => Post("board", new { room, type, data }), Korean, PrepareReply);
         _ = Task.Run(async () =>
         {
             string? failure = null;

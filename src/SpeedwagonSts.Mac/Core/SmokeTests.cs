@@ -10,7 +10,7 @@ using SpeedwagonSts.Client.Core.Local;
 
 namespace SpeedwagonSts.Client.Core;
 
-internal static class SmokeTests
+internal static partial class SmokeTests
 {
     sealed class Progress : IProgress<LocalEngineInstaller.Progress>
     {
@@ -82,12 +82,14 @@ internal static class SmokeTests
         var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var drawing = new TaskCompletionSource<BoardServer.Stroke>(TaskCreationOptions.RunContinuationsAsynchronously);
         int edits = 0;
+        var replies = new System.Collections.Concurrent.ConcurrentQueue<JsonNode>();
         var board = new BoardServer((type, data) =>
         {
             if (type == "links") linked.TrySetResult();
             if (type == "peers" && (int)data == 2) changed.TrySetResult();
             if (type == "stroke") { Interlocked.Increment(ref edits); drawing.TrySetResult((BoardServer.Stroke)data); }
-        }, false);
+            if (type == "reply") replies.Enqueue(System.Text.Json.JsonSerializer.SerializeToNode(data)!);
+        }, false, (audio, _, _) => Task.FromResult(audio == null ? "" : "Voice check."));
         var serve = board.RunAsync(IPAddress.Loopback, false);
         try
         {
@@ -120,6 +122,9 @@ internal static class SmokeTests
                 var frame = await peer.ReceiveAsync(bytes.AsMemory(), ct);
                 Check(frame.MessageType == WebSocketMessageType.Binary && frame.Count == 6 && bytes[2] == 1, "Board frame");
             }
+            foreach (var file in new[] { "Board.js", "Room.js", "Talk.js", "Microphone.js" })
+                Check((await http.GetStringAsync(origin + "/" + file, ct)).Length > 300, "Board script " + file);
+            await CheckConference(board, read, write, replies, ct);
             const string stroke = """{"color":2,"width":5,"points":[[0,0.3],[0.4,1]]}""";
             await read.SendAsync(Encoding.UTF8.GetBytes(stroke).AsMemory(), WebSocketMessageType.Text, true, ct);
             while (board.Count > 1) await Task.Delay(10, ct);
@@ -169,6 +174,32 @@ internal static class SmokeTests
         Console.WriteLine("PASS · local WebSocket ready, config, audio frame, audio_meta");
     }
 
+    public static async Task LanguagesAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(12));
+        var ct = timeout.Token;
+        await using var host = new LocalEngineHost();
+        await host.EnsureStartedAsync(new PipelineSettings().MaxChunkMs, ct);
+        const string phrase = "Our meeting starts tomorrow morning.";
+        Check(CaptionLanguage.ByCode.Count == 102, "Incomplete caption catalog");
+        var clock = Stopwatch.StartNew();
+        var outcomes = new List<string>();
+        var extra = CaptionLanguage.All.Where(x => CaptionLanguage.Extra(x.Code)).ToArray();
+        foreach (var pair in extra.Chunk(2))
+        {
+            var elapsed = clock.ElapsedMilliseconds;
+            var result = await Task.WhenAll(pair.Select((lang, lane) => host.TranslateCaptionAsync(phrase, lang, lane, ct)));
+            for (int i = 0; i < result.Length; i++)
+            {
+                Console.WriteLine($"{pair[i].Code}\t{clock.ElapsedMilliseconds - elapsed} ms\t{result[i]}");
+                Check(!string.IsNullOrWhiteSpace(result[i]), "Empty translation for " + pair[i].Code);
+                outcomes.Add(result[i]);
+            }
+        }
+        Check(outcomes.Distinct().Count() > 75, "Translation diversity");
+        Console.WriteLine($"PASS · {extra.Length} additional language responses in {clock.Elapsed.TotalSeconds:F1}s");
+    }
+
     public static async Task DialogueAsync()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
@@ -209,7 +240,11 @@ internal static class SmokeTests
             "제가 금요일까지 결제 오류를 수정하겠습니다.",
             "I will send the test results on Friday. What about the advertising budget?",
             "광고 예산은 아직 결정하지 않았습니다. 다음 회의에서 논의합시다.",
-            "Agreed. We will discuss the budget at our next meeting."
+            "Agreed. We will discuss the budget at our next meeting.",
+            "행사장 벽은 높이가 몇 피트인가요?",
+            "The wall is six feet tall and ten feet wide.",
+            "배송비는 얼마나 드나요?",
+            "Shipping costs fifty dollars. The box weighs ten pounds."
         ];
         for (int i = 0; i < turns.Length; i++)
         {

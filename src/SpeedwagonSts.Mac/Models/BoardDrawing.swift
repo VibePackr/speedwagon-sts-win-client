@@ -29,6 +29,7 @@ struct BoardStroke {
 }
 
 struct BoardDrawing {
+    private(set) var revision = UUID()
     private var strokes: [BoardStroke] = []
     private var redoStack: [BoardStroke] = []
 
@@ -41,10 +42,11 @@ struct BoardDrawing {
     }
 
     mutating func commit(_ stroke: BoardStroke) {
+        revision = UUID()
         strokes.append(stroke)
         redoStack.removeAll()
     }
-    mutating func undo() { if let last = strokes.popLast() { redoStack.append(last) } }
-    mutating func redo() { if let last = redoStack.popLast() { strokes.append(last) } }
+    mutating func undo() { if let last = strokes.popLast() { redoStack.append(last); revision = UUID() } }
+    mutating func redo() { if let last = redoStack.popLast() { strokes.append(last); revision = UUID() } }
     mutating func clear() { commit(BoardStroke(color: .clear, width: 0, eraser: false)) }
 }

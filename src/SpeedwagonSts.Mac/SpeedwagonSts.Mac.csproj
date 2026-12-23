@@ -10,11 +10,15 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <NeutralLanguage>en</NeutralLanguage>
     <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="Board.html" LogicalName="Speedwagon.Board.html" />
+    <EmbeddedResource Include="Microphone.js" LogicalName="Speedwagon.Microphone.js" />
+    <EmbeddedResource Include="Board.js" LogicalName="Speedwagon.Board.js" />
+    <EmbeddedResource Include="Room.js" LogicalName="Speedwagon.Room.js" />
+    <EmbeddedResource Include="Talk.js" LogicalName="Speedwagon.Talk.js" />
     <Compile Include="../SpeedwagonSts.Client/Core/**/*.cs"
              Exclude="../SpeedwagonSts.Client/Core/Audio/AudioDeviceCatalog.cs;../SpeedwagonSts.Client/Core/Audio/CaptureSources.cs" />
     <EmbeddedResource Include="../SpeedwagonSts.Client/Resources/*.resx" Link="Resources/%(Filename)%(Extension)" />

@@ -17,15 +17,23 @@ struct ContentView: View {
                 if mini {
                     compact.padding(.horizontal, 11).padding(.bottom, 11)
                 } else {
-                    VStack(spacing: 0) {
-                        controls.padding(.horizontal, 14).frame(height: 48)
-                        Divider().opacity(0.5).padding(.horizontal, 12)
-                        Conversation(model: model, editDirection: $editDirection)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(InsetSurface())
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .padding(.horizontal, 16)
+                    GeometryReader { space in
+                        let visible = model.converter.open
+                        let sideBySide = space.size.width >= WindowFrame.drawerSpace + 528
+                        HStack(spacing: 10) {
+                            chat
+                            if visible && sideBySide { drawer }
+                        }
+                        .overlay(alignment: .trailing) {
+                            if visible && !sideBySide {
+                                ZStack(alignment: .trailing) {
+                                    Color.black.opacity(0.12).onTapGesture { model.converter.open = false }
+                                    drawer.background(.white, in: RoundedRectangle(cornerRadius: 18))
+                                }
+                            }
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    }.padding(.horizontal, 16)
                     footer.padding(.horizontal, 25).frame(height: 46)
                 }
             }
@@ -40,7 +48,7 @@ struct ContentView: View {
         .foregroundStyle(Finish.ink)
         .tint(Finish.teal)
         .preferredColorScheme(.light)
-        .background(WindowFrame(mini: mini))
+        .background(WindowFrame(mini: mini, drawer: model.converter.open))
         .onChange(of: model.reports.first?.id) {
             if !mini && !editDirection && NSApp.isActive && NSApp.mainWindow?.isMiniaturized != true {
                 openWindow(id: "report")
@@ -94,7 +102,7 @@ struct ContentView: View {
                         Label(t("공유 보드", "Board"), systemImage: "rectangle.on.rectangle").fixedSize()
                         Image(systemName: "rectangle.on.rectangle")
                     }
-                }.buttonStyle(KeyStyle()).keyboardShortcut("b", modifiers: [.command, .shift])
+                }.buttonStyle(KeyStyle(active: model.links.grant != nil)).keyboardShortcut("b", modifiers: [.command, .shift])
                     .help(t("화면 공유와 화이트보드", "Screen sharing and whiteboard"))
             }
             Button { mini.toggle() } label: {
@@ -110,6 +118,22 @@ struct ContentView: View {
             .buttonStyle(KeyStyle(active: true, stop: active)).keyboardShortcut(.return, modifiers: .command)
             .disabled(!active && (model.needsModels || !model.jobs.isEmpty))
         }
+    }
+
+    private var chat: some View {
+        VStack(spacing: 0) {
+            controls.padding(.horizontal, 14).frame(height: 48)
+            Divider().opacity(0.5).padding(.horizontal, 12)
+            Conversation(model: model, editDirection: $editDirection)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(InsetSurface())
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private var drawer: some View {
+        ConversionDrawer(desk: model.converter, korean: model.korean)
+            .frame(width: WindowFrame.drawerSpace - 10)
     }
 
     private var controls: some View {
@@ -136,6 +160,7 @@ struct ContentView: View {
                     .buttonStyle(KeyStyle()).help(t("방향 설정", "Direction settings"))
             }
             Spacer(minLength: 0)
+            if model.local && model.languages.count > 2 { CaptionLanguages(model: model) }
             Toggle(t("자동 스크롤", "Follow"), isOn: $model.follow).toggleStyle(.switch).controlSize(.mini).font(.caption)
             Button { openWindow(id: "report") } label: {
                 Label(t("보고서", "Reports"), systemImage: "doc.text")
@@ -145,6 +170,15 @@ struct ContentView: View {
                 Transcript.save(model.filteredHistory, korean: model.korean)
             } label: { Label("CSV", systemImage: "square.and.arrow.down") }
                 .buttonStyle(KeyStyle()).disabled(model.filteredHistory.isEmpty)
+            Button { model.converter.open.toggle() } label: {
+                ViewThatFits(in: .horizontal) {
+                    Label(t("변환", "Convert"), systemImage: "sidebar.right").fixedSize()
+                    Image(systemName: "sidebar.right")
+                }
+            }.buttonStyle(KeyStyle(active: model.converter.open))
+                .keyboardShortcut("u", modifiers: [.command, .shift])
+                .accessibilityLabel(t("환율 및 단위 변환", "Currency and units"))
+                .help(t("환율 및 단위 변환 열기 또는 닫기", "Toggle currency and unit converter"))
         }
     }
 
@@ -191,7 +225,8 @@ struct ContentView: View {
                     Text(model.fairyLabel).font(.headline)
                 } else if let line = model.history.last {
                     Text(line.source).font(.caption).foregroundStyle(Finish.muted).lineLimit(1)
-                    Text(line.text.isEmpty ? line.status : line.text).font(.body.bold()).lineLimit(3)
+                    Text(line.text.isEmpty ? line.status : line.text).font(.body.bold()).lineLimit(line.quantities.isEmpty ? 3 : 2)
+                    CaptionValues(items: line.quantities, desk: model.converter, korean: model.korean, compact: true)
                 } else {
                     Text("Speedwagon STS").font(.headline)
                     Text(active ? model.status : model.fairyLabel).font(.callout).foregroundStyle(Finish.teal)

@@ -35,12 +35,27 @@ struct Installation: Codable {
     var size: String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
 }
 
+struct CaptionLanguage: Decodable, Identifiable {
+    let code, name: String
+    var tag: String? = nil
+    var id: String { code }
+
+    func title(korean: Bool) -> String {
+        guard korean else { return name }
+        let variants = ["zh": "중국어 간체", "zh-TR": "중국어 번체", "kk": "카자흐어 아랍 문자",
+                        "kk-Cyrl": "카자흐어 키릴 문자", "mn": "몽골어 전통 문자", "mn-Cyrl": "몽골어 키릴 문자",
+                        "tl": "필리핀어", "yue": "광둥어"]
+        return variants[code] ?? Locale(identifier: "ko").localizedString(forLanguageCode: code) ?? name
+    }
+}
+
 struct Initial: Decodable {
     var settings: ClientConfiguration
     let korean: Bool
     let voices: [String: [Voice]]
     let installation: Installation
     let root: String
+    var languages: [CaptionLanguage]? = nil
 }
 
 struct Session {
@@ -64,6 +79,12 @@ struct Line: Identifiable {
     let folder: String?
     let microphone: Bool
     var conversation: UUID?
+    var quantities = [CaptionQuantity]()
+    var captionGrant: String?
+    var targets = [String]()
+    var subtitles = [String: String]()
+    var guestID: String?
+    var guestTarget: String?
     var recognized = false
     var finalized = false
     var warning = ""

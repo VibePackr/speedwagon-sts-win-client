@@ -28,9 +28,31 @@ var earlier = rows[1]
 earlier.conversation = UUID()
 guard let input = span.finish([earlier, filtered] + rows) else { exit(1) }
 let source = input.transcript(korean: true)
-guard ReportWriter.decisions("계획을 확정했다. 나 나는 자료를 보낸다. 상대방은 검토한다.",
-                             excluding: ["나는 자료를 보낸다.", "상대방은 검토한다."]) == "계획을 확정했다.",
-      span.finish([earlier, filtered]) == nil, input.rows.count == rows.count,
+let evidence = ReportEvidence(input, korean: true)
+var guest = Line(epoch: UUID(), index: 0, direction: -1, name: "Alex", folder: nil, microphone: false,
+                 guestID: "alex", recognized: true, finalized: true, language: "en → ko")
+guest.source = "The wall is 6 feet tall, the box weighs 10 pounds."
+guest.text = "벽은 높이가 6피트이고, 상자는 무게가 10파운드입니다."
+var question = guest
+question.source = "Shipping costs fifty dollars. Can we send the box on Friday?"
+question.text = "배송비는 50달러입니다. 금요일에 상자를 보낼 수 있을까요?"
+let inquiry = ReportInput(start: Date(), end: Date(), rows: [guest, question])
+let open = ReportEvidence(inquiry, korean: true)
+guard evidence.decisions.count == 1, evidence.decisions.first?.contains("합의했습니다") == true,
+      evidence.tasks.count == 1, evidence.tasks.first?.contains("지민") == true,
+      evidence.pending.count == 1, evidence.pending.first?.contains("캐나다") == true,
+      open.tasks.isEmpty, open.decisions.isEmpty,
+      open.pending == ["[참가자 Alex] 금요일에 상자를 보낼 수 있을까요?"] else {
+    print("FAIL · report evidence", evidence, open); exit(1)
+}
+for source in ["Could we agree to ship on Friday", "I won't send the box.", "If we agreed to ship on Friday, would it work?",
+               "금요일에 보내기로 했습니까?", "아직 발송일을 결정하지 않았습니다.", "금요일에 보내는 게 어떨까요?"] {
+    question.source = source
+    let checked = ReportEvidence(ReportInput(start: Date(), end: Date(), rows: [question]), korean: false)
+    guard checked.decisions.isEmpty && checked.tasks.isEmpty else { print("FAIL ·", source); exit(1) }
+}
+print("PASS · shipping question stays open, no invented delivery, payment, owner or deadline")
+guard span.finish([earlier, filtered]) == nil, input.rows.count == rows.count,
       source.contains("2주간"), !source.contains("two weeks"),
       input.transcript(korean: false).contains("two weeks"),
       ReportWriter.chunks(String(repeating: "가", count: 100), limit: 21).joined().count == 100,
@@ -47,6 +69,9 @@ do {
           pdf.string?.contains("LAST-TASK") == true, !test.plainText.contains("미결 사항") else { exit(1) }
     print("PASS · conversation isolation, filtering, language, segmentation, Korean PDF · \(pdf.pageCount) pages")
     if CommandLine.arguments.contains("--test-report") {
+        let shipping = try await ReportWriter.write(inquiry, korean: true) { _,_ in }
+        guard shipping.decisions.isEmpty && shipping.tasks.isEmpty && shipping.pending.contains("금요일") else { exit(1) }
+        print(ReportDocument(input: inquiry, draft: shipping, korean: true).plainText)
         let draft = try await ReportWriter.write(input, korean: true) { _,_ in }
         guard !draft.isEmpty else { exit(1) }
         let report = ReportDocument(input: input, draft: draft, korean: true)

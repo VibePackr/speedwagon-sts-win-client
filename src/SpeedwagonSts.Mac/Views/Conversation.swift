@@ -34,6 +34,7 @@ struct Conversation: View {
                     }
                     .onChange(of: rows.last?.id, initial: true) { if model.follow { reader.scrollTo("bottom") } }
                     .onChange(of: rows.last?.text) { if model.follow { reader.scrollTo("bottom") } }
+                    .onChange(of: rows.last?.subtitles.count) { if model.follow { reader.scrollTo("bottom") } }
                     .onChange(of: model.follow) { if model.follow { reader.scrollTo("bottom") } }
                 }
             }
@@ -113,7 +114,10 @@ private struct Caption: View {
         let playing = row.id == model.replaying
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 7) {
-                Text(row.name).foregroundStyle(Finish.teal).bold()
+                if let guest = row.guestID, let profile = model.links.people.first(where: { $0.id == guest }) {
+                    ParticipantIcon(person: profile, size: 22, speaking: model.links.speaking == guest)
+                }
+                Text(row.name).foregroundStyle(Finish.teal).bold().lineLimit(1)
                 Text(row.language.uppercased())
                 Text(row.time, style: .time)
                 Spacer()
@@ -129,6 +133,8 @@ private struct Caption: View {
             }.font(.caption).foregroundStyle(Finish.muted)
             Text(row.source).foregroundStyle(Finish.muted).textSelection(.enabled)
             if !row.text.isEmpty { Text(row.text).font(.system(size: 15, weight: .semibold)).textSelection(.enabled) }
+            ExtraSubtitles(row: row, model: model)
+            CaptionValues(items: row.quantities, desk: model.converter, korean: model.korean)
             if !row.warning.isEmpty {
                 Label(row.warning, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption.weight(.medium)).foregroundStyle(Color(red: 0.59, green: 0.31, blue: 0.02))

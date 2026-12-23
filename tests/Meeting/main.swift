@@ -26,6 +26,17 @@ import SwiftUI
         let events = try String(contentsOfFile: ".build/dialogue.jsonl", encoding: .utf8)
         client.toggleAll()
         for packet in events.split(separator: "\n") { client.receive(Data(packet.utf8)) }
+        let values = client.history.flatMap(\.quantities)
+        for item in values {
+            print("  ↳ " + (client.converter.caption(item, korean: true) ?? item.label))
+        }
+        guard values.contains(where: { $0.unit == "ft" && $0.amount == 6 }),
+              values.contains(where: { $0.unit == "USD" && $0.amount == 50 }),
+              values.contains(where: { $0.unit == "lb" && $0.amount == 10 }) else {
+            print("FAIL · expected conversions after spoken dialogue")
+            exit(1)
+        }
+        print("PASS · voice to captions to conversions")
         send(0)
         send(1)
         guard let report = client.reports.first else { exit(1) }
@@ -36,6 +47,8 @@ import SwiftUI
         try Transcript.csv(report.input.rows, korean: true).write(to: URL(fileURLWithPath: "dist/Dialogue.csv"), options: .atomic)
         return
     }
+    try await ConverterChecks.check()
+    try ConferenceChecks.check(initial)
     client.fairyAction()
     send(0, "한 문장")
     send(0)
@@ -89,7 +102,7 @@ import SwiftUI
     let decoded = try JSONSerialization.jsonObject(with: JSONSerialization.data(withJSONObject: data))
     links.receive(["room": "test", "type": "stroke", "data": decoded])
     links.receive(["room": "test", "type": "peers", "data": 2])
-    links.publish(cg)
+    guard links.publish(cg) else { print("FAIL · JPEG publication"); exit(1) }
     links.reset()
     links.receive(["room": "test", "type": "stroke", "data": decoded])
     guard edits == 1, links.peers == 0 else { exit(1) }
