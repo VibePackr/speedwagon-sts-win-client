@@ -39,6 +39,8 @@ internal static class MacEngines
             var root = stage.GetDirectories().Single();
             if (!File.Exists(Path.Combine(root.FullName, Path.GetFileName(executable))))
                 throw new InvalidDataException(Path.GetFileName(executable));
+            // Only a folder without its executable is reinstalled. Move cannot replace what is left of it.
+            if (Directory.Exists(target)) Directory.Delete(target, true);
             Directory.Move(root.FullName, target);
         }
         finally { stage.Delete(true); }
