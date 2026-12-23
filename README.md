@@ -4,7 +4,7 @@
 
 [Windows용 Speedwagon STS](https://github.com/gnh1201/speedwagon-sts-win-client)를 Apple Silicon Mac으로 옮긴 공개 포크입니다. 로컬 모델을 설치하면 인터넷 연결 없이 이 Mac에서 음성 인식, 번역, 음성 합성까지 처리합니다.
 
-[Mac 설치](#mac에서-시작하기) · [한국어 시작 안내](README.ko.md) · [0.3 업데이트 요약](https://github.com/VibePackr/speedwagon-sts-win-client/blob/feature/macos/docs/macOS-0.3.md) · [기능별 화면 10장](docs/macOS-screenshots.md) · [전체 설명서](docs/macOS.md) · [English](#english-quick-start)
+[Mac 설치](#mac에서-시작하기) · [한국어 시작 안내](README.ko.md) · [기능별 화면 10장](docs/macOS-screenshots.md) · [전체 설명서](docs/macOS.md) · [English](#english-quick-start)
 
 [![전시 부스 회의 예시에서 한국어·영어·일본어 자막과 피트·달러 자동 환산을 표시한 Speedwagon STS](docs/images/macos/conversation.png)](docs/macOS-screenshots.md)
 
