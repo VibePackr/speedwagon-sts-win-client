@@ -4,7 +4,7 @@
 
 [Windows용 Speedwagon STS](https://github.com/gnh1201/speedwagon-sts-win-client)를 Apple Silicon Mac으로 옮긴 공개 포크입니다. 로컬 모델을 설치하면 인터넷 연결 없이 이 Mac에서 음성 인식, 번역, 음성 합성까지 처리합니다.
 
-[Mac 설치](#mac에서-시작하기) · [한국어 시작 안내](README.ko.md) · [기능별 화면 10장](docs/macOS-screenshots.md) · [전체 설명서](docs/macOS.md) · [English](#english-quick-start)
+[Mac 앱 다운로드](https://github.com/VibePackr/speedwagon-sts-win-client/releases/tag/macos-v0.3.2) · [Mac 설치](#mac에서-시작하기) · [한국어 시작 안내](README.ko.md) · [기능별 화면 10장](docs/macOS-screenshots.md) · [전체 설명서](docs/macOS.md) · [English](#english-quick-start)
 
 [![전시 부스 회의 예시에서 한국어·영어·일본어 자막과 피트·달러 자동 환산을 표시한 Speedwagon STS](docs/images/macos/conversation.png)](docs/macOS-screenshots.md)
 
@@ -27,7 +27,9 @@
 
 ## Mac에서 시작하기
 
-Apple Silicon Mac과 macOS 14 이상이 필요합니다. 이 브랜치는 소스로 제공하며, 빌드에는 Xcode와 .NET 10 SDK를 사용합니다.
+Apple Silicon Mac과 macOS 14 이상이 필요합니다. [0.3.2 ZIP](https://github.com/VibePackr/speedwagon-sts-win-client/releases/download/macos-v0.3.2/Speedwagon-STS-0.3.2-macOS-arm64.zip)을 받아 압축을 풀고 **시작하기.html**을 여세요. 앱은 임시 서명 상태이며 Apple 공증을 받지 않았습니다.
+
+소스에서 직접 빌드하려면 Xcode와 .NET 10 SDK를 설치한 뒤 아래 명령을 실행하세요.
 
 ```sh
 git clone --branch feature/macos --single-branch https://github.com/VibePackr/speedwagon-sts-win-client.git speedwagon-mac
@@ -40,6 +42,8 @@ open "dist/Speedwagon STS.app"
 2. 창 위의 요정이나 **한 문장 통역**을 누르고 듣는 중에 한국어로 짧게 말해 보세요. 잠시 쉬면 원문과 번역이 표시됩니다.
 3. 영어 영상을 볼 때는 **상대방 → 나**만 시작합니다. 양쪽 대화를 통역하려면 장치를 확인한 뒤 **모두 시작**을 누릅니다.
 
+로컬 통역에는 로그인이 필요 없습니다. 이전에 서버를 선택해 로그인 안내가 보이면 **로컬로 전환**을 누른 뒤 통역을 다시 시작하세요.
+
 영어 화면에서 한국어로 바꾸려면 왼쪽 위 세 줄 메뉴에서 **Display language (restart) → 한국어**를 선택하고 앱을 다시 여세요.
 
 > **저장과 공유**
@@ -47,7 +51,9 @@ open "dist/Speedwagon STS.app"
 
 ## English quick start
 
-Speedwagon STS captions English videos in Korean and speaks your Korean responses in English. After installing the models, you can run both directions offline on an Apple Silicon Mac with macOS 14 or later. Install Xcode and the .NET 10 SDK, then run the commands above. The app uses a local development signature.
+Speedwagon STS captions English videos in Korean and speaks your Korean responses in English. After installing the models, you can run both directions offline on an Apple Silicon Mac with macOS 14 or later. [Download the Mac release](https://github.com/VibePackr/speedwagon-sts-win-client/releases/tag/macos-v0.3.2) or install Xcode and the .NET 10 SDK to build from source with the commands above. The app is ad hoc signed and has not been notarized by Apple.
+
+**On device** is the default. If the saved engine is **Server** and a sign-in prompt appears, select **Use on-device engine** or change the engine in Settings. Start interpretation again when ready. The local engine does not require a Cloudflare login.
 
 Choose **On device → Download** in engine settings. Click the fairy or **One phrase** to try microphone input. Turn off **Animate fairy** in settings for a still image. For video captions, select your browser under **Input → Audio → One app**, choose **English → Korean** and **Captions only**, then start just that direction. For a two-way meeting, check both sets of devices before choosing **Start all**.
 
