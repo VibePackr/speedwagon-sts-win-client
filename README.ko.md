@@ -14,6 +14,8 @@
 `speedwagon-sts` 서버(실시간 영↔한 음성 통역)용 Windows 데스크톱 클라이언트입니다.
 마이크·앱 오디오를 16 kHz PCM16으로 WebSocket에 스트리밍하고, 번역된 TTS(MP3)를 **선택한 출력 장치**(예: VB-Audio Virtual Cable)로 순서대로 재생합니다.
 
+> **Mac을 쓰시나요?** 소스에서 빌드하는 Apple Silicon용 네이티브 앱이 있습니다: [맥용 시작 안내](docs/macOS/README.ko.md).
+
 ## 내려받기
 
 [**Releases**](https://github.com/gnh1201/speedwagon-sts-win-client/releases/latest)에서 `SpeedwagonSts-<버전>-win-x64.zip`을 받아

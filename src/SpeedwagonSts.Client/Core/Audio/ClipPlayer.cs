@@ -1,7 +1,9 @@
 using SpeedwagonSts.Client.Resources;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
+#if !MACOS
 using NAudio.CoreAudioApi;
+#endif
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 
@@ -14,7 +16,11 @@ namespace SpeedwagonSts.Client.Core;
 /// </summary>
 public sealed class ClipPlayer : IDisposable
 {
+#if MACOS
+    readonly MacOutput _out;
+#else
     readonly WasapiOut _out;
+#endif
     readonly ClipQueueProvider _provider;
     readonly Channel<(byte[] Bytes, object? Tag)> _decodeQueue = Channel.CreateUnbounded<(byte[], object?)>(new UnboundedChannelOptions { SingleReader = true });
     readonly Task _decodeTask;
@@ -25,6 +31,16 @@ public sealed class ClipPlayer : IDisposable
     /// <summary>A queued clip was dropped (or cut short) to keep playback within <see cref="MaxLagMs"/>.</summary>
     public event Action<object?>? Skipped;
 
+#if MACOS
+    public ClipPlayer(AudioDeviceInfo device, int volumePercent)
+    {
+        DeviceName = device.Name;
+        _provider = new ClipQueueProvider(WaveFormat.CreateIeeeFloatWaveFormat(48000, 1)) { Volume = volumePercent / 100f };
+        _provider.Skipped += tag => Skipped?.Invoke(tag);
+        _out = new MacOutput(device, _provider);
+        _decodeTask = Task.Run(DecodeLoopAsync);
+    }
+#else
     public ClipPlayer(MMDevice device, int volumePercent)
     {
         DeviceName = device.FriendlyName;
@@ -42,6 +58,7 @@ public sealed class ClipPlayer : IDisposable
         _out.Play();
         _decodeTask = Task.Run(DecodeLoopAsync);
     }
+#endif
 
     public int Volume { set => _provider.Volume = Math.Clamp(value, 0, 200) / 100f; }
 
@@ -123,6 +140,9 @@ static class Mp3Decoder
     public static float[] DecodeMono(byte[] mp3, int targetRate)
     {
         using var ms = new MemoryStream(mp3, writable: false);
+#if MACOS
+        var reader = MacClipReader.Open(ms, WavDurationMs(mp3) > 0);
+#else
         WaveStream reader;
         if (mp3.Length > 12 && mp3[0] == 'R' && mp3[1] == 'I' && mp3[2] == 'F' && mp3[3] == 'F')
         {
@@ -137,6 +157,7 @@ static class Mp3Decoder
                 reader = new StreamMediaFoundationReader(ms); // fallback if the ACM MP3 codec is unavailable
             }
         }
+#endif
         using (reader)
         {
             ISampleProvider sp = reader.ToSampleProvider();

@@ -5,6 +5,10 @@ A release is built by pushing a tag `vX.Y.Z`; its notes are the matching section
 
 ## [Unreleased]
 
+### Added
+- Native macOS client for Apple Silicon (macOS 14 or later), built from source: see [docs/macOS](docs/macOS/README.md).
+  Contributed by [VibePackr](https://github.com/VibePackr) in #1. The Windows client is unchanged.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

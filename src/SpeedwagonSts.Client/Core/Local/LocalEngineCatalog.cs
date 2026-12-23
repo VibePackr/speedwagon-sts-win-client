@@ -28,6 +28,9 @@ public sealed record TtsModelInfo(string Id, string Label, string Repo, string R
 /// <summary>A file or archive the local engine needs, with where it comes from.</summary>
 public sealed record EngineComponent(string Name, string Url, string TargetPath, long ApproxBytes, bool IsZip = false, string? ZipMarker = null)
 {
+#if MACOS
+    public string? Sha256 { get; init; }
+#endif
     public bool Installed => IsZip ? File.Exists(Path.Combine(TargetPath, ZipMarker!)) : File.Exists(TargetPath);
 }
 
@@ -51,6 +54,13 @@ public static class LocalEngineCatalog
     public static string Root => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SpeedwagonSts");
     public static string EnginesDir => Path.Combine(Root, "engines");
     public static string ModelsDir => Path.Combine(Root, "models");
+#if MACOS
+    public static string CrispAsrExe => MacEngines.CrispAsr.TargetPath;
+    public static string LlamaServerExe => MacEngines.Llama.TargetPath;
+    public static bool VulkanSttAvailable => false;
+    public static bool VulkanDriverAvailable => false;
+    public static bool GpuAvailableFor(SttModelInfo stt) => !stt.IsLlama;
+#else
     public static string WhisperServerExe => Path.Combine(EnginesDir, "whisper", "whisper-server.exe");
     /// <summary>
     /// whisper.cpp built locally with GGML_VULKAN (no official Windows Vulkan release exists).
@@ -66,6 +76,7 @@ public static class LocalEngineCatalog
     /// <summary>Whether this model can run on the GPU here (whisper needs the locally built Vulkan whisper-server).</summary>
     public static bool GpuAvailableFor(SttModelInfo stt) => stt.IsCohere ? VulkanDriverAvailable : VulkanSttAvailable;
     public static string LlamaServerExe => Path.Combine(EnginesDir, "llama", "llama-server.exe");
+#endif
     public static string MtModelPath => Path.Combine(ModelsDir, "mt", "Hy-MT3-1.8B-Q4_K_M.gguf");
 
     public static readonly SttModelInfo[] SttModels =
@@ -121,12 +132,17 @@ public static class LocalEngineCatalog
         var tts = Tts(s.TtsModel);
         var list = new List<EngineComponent>
         {
+#if MACOS
+            MacEngines.CrispAsr,
+            MacEngines.Llama,
+#else
             new($"whisper.cpp {WhisperBuild} (BLAS)",
                 $"https://github.com/ggml-org/whisper.cpp/releases/download/{WhisperBuild}/whisper-blas-bin-x64.zip",
                 Path.Combine(EnginesDir, "whisper"), 22_000_000, true, "whisper-server.exe"),
             new($"llama.cpp {LlamaBuild} (CPU)",
                 $"https://github.com/ggml-org/llama.cpp/releases/download/{LlamaBuild}/llama-{LlamaBuild}-bin-win-cpu-x64.zip",
                 Path.Combine(EnginesDir, "llama"), 40_000_000, true, "llama-server.exe"),
+#endif
             new(Strings.ComponentMtModel,
                 "https://huggingface.co/tencent/Hy-MT3-1.8B-GGUF/resolve/main/Hy-MT3-1.8B-Q4_K_M.gguf",
                 MtModelPath, 1_350_000_000),
@@ -138,6 +154,7 @@ public static class LocalEngineCatalog
                 SttModelPath(stt.Id), stt.ApproxBytes));
         foreach (var stt in models.Where(m => m.Mmproj != null))
             list.Insert(2, new(string.Format(Strings.ComponentSttModel, stt.Mmproj), stt.MmprojUrl!, SttMmprojPath(stt.Id)!, stt.MmprojBytes));
+#if !MACOS
         if (models.Any(m => m.IsCohere))
         {
             // The CPU build is always installed: it is the fallback when the GPU cannot run the model.
@@ -149,6 +166,7 @@ public static class LocalEngineCatalog
                     $"https://github.com/CrispStrobe/CrispASR/releases/download/{CrispAsrBuild}/crispasr-windows-x86_64-vulkan.zip",
                     Path.Combine(EnginesDir, "crispasr-vulkan"), 38_348_609, true, "crispasr.exe"));
         }
+#endif
         foreach (var f in TtsFiles)
             list.Add(new(string.Format(Strings.ComponentTtsModel, tts.Id, f),
                 $"https://huggingface.co/{tts.Repo}/resolve/{tts.Revision}/{f}",
@@ -190,10 +208,14 @@ public sealed class LocalEngineSettings
     /// </summary>
     public const float ModelSpeedLimit = 1.3f;
     public int Threads { get; set; } = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
+#if MACOS
+    public bool SttGpu { get; set; } = true;
+#else
     /// <summary>Run the Korean STT model (Cohere / turbo) on the GPU through Vulkan to leave the CPU to MT / TTS.</summary>
     public bool SttGpu { get; set; } = VulkanDriverAvailableSafe();
 
     static bool VulkanDriverAvailableSafe() { try { return LocalEngineCatalog.VulkanDriverAvailable; } catch { return false; } }
+#endif
 
     public LocalEngineSettings Clone() => (LocalEngineSettings)MemberwiseClone();
 
@@ -213,8 +235,22 @@ public static class LocalEngineInstaller
         for (int i = 0; i < missing.Count; i++)
         {
             var c = missing[i];
+#if MACOS
+            var download = c.IsZip || c.Sha256 != null
+                ? Path.Combine(LocalEngineCatalog.Root, "downloads", Path.GetFileName(new Uri(c.Url).LocalPath))
+                : c.TargetPath;
+            progress.Report(new Progress(c.Name, 0, c.ApproxBytes, i + 1, missing.Count));
+#else
             var download = c.IsZip ? Path.Combine(LocalEngineCatalog.Root, "downloads", Path.GetFileName(new Uri(c.Url).LocalPath)) : c.TargetPath;
+#endif
             await DownloadAsync(c, download, p => progress.Report(new Progress(c.Name, p.Done, p.Total, i + 1, missing.Count)), ct);
+#if MACOS
+            if (c.Sha256 != null)
+            {
+                try { MacEngines.Extract(download, c.TargetPath, c.Sha256); }
+                finally { File.Delete(download); }
+            }
+#endif
             if (c.IsZip)
             {
                 ExtractFlattened(download, c.TargetPath, c.ZipMarker!);

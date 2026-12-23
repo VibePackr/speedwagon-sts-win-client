@@ -55,10 +55,19 @@ public sealed class PipelineSettings
     public static string LocalVoiceFor(string edgeVoice) =>
         MaleEdgeNames.Any(n => edgeVoice.Contains(n, StringComparison.OrdinalIgnoreCase)) ? "M1" : "F1";
     public double VadThreshold { get; set; } = 0.012;
+#if MACOS
+    // Leave room for short pauses within a sentence (dates and deadlines in particular).
+    public int VadSilenceMs { get; set; } = 650;
+    public int MaxChunkMs { get; set; } = 6000;
+#else
     public int VadSilenceMs { get; set; } = 400;
     public int MaxChunkMs { get; set; } = 3800;
+#endif
     /// <summary>Send silence while this pipeline is playing TTS (prevents feedback loops).</summary>
     public bool HalfDuplex { get; set; }
+#if MACOS
+    public bool PreventSpeakerEcho { get; set; } = true;
+#endif
     /// <summary>Max seconds of interpreted speech allowed to wait for playback; older clauses are skipped beyond it (0 = off).</summary>
     public int MaxPlaybackLagSec { get; set; } = 8;
     /// <summary>Forced to Always by the pipeline when the output goes to the other party (virtual cable).</summary>

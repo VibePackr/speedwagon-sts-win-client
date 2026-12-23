@@ -18,6 +18,8 @@ It can also do everything on this PC with a local engine.
 
 > The user interface is in Korean. Button and setting names are given below in Korean with an English gloss.
 
+> **On a Mac?** There is a native client for Apple Silicon, built from source: [Speedwagon STS for macOS](docs/macOS/README.md).
+
 ## Download
 
 Get `SpeedwagonSts-<version>-win-x64.zip` from [**Releases**](https://github.com/gnh1201/speedwagon-sts-win-client/releases/latest),

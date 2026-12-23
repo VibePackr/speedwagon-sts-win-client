@@ -38,6 +38,9 @@ public sealed class StsSession : IStsSession
     /// Cloudflare Access's 302 to the login page (and would take the request headers along).
     /// </summary>
     static readonly HttpMessageInvoker NoRedirect = new(new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
+#if MACOS
+    static readonly HttpMessageInvoker Loopback = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false, UseCookies = false });
+#endif
 
     public StsSession(Uri uri, Func<JsonObject> configFactory, CloudflareAccess? access = null)
     {
@@ -123,7 +126,11 @@ public sealed class StsSession : IStsSession
                 using (var connectCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
                 {
                     connectCts.CancelAfter(TimeSpan.FromSeconds(10));
+#if MACOS
+                    await ws.ConnectAsync(_uri, _uri.IsLoopback ? Loopback : NoRedirect, connectCts.Token).ConfigureAwait(false);
+#else
                     await ws.ConnectAsync(_uri, NoRedirect, connectCts.Token).ConfigureAwait(false);
+#endif
                 }
                 _ws = ws;
                 Interlocked.Exchange(ref _lastReceive, Environment.TickCount64);

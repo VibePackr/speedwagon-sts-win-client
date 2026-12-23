@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>Speedwagon STS · 맥용 시작 안내</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f6fafa;color:#153337;font:16px/1.68 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo",sans-serif;word-break:keep-all}
+main{max-width:1210px;margin:0 auto;padding:42px 38px;display:grid;grid-template-columns:210px minmax(0,1fr);gap:54px}
+a{color:#007064;text-underline-offset:4px}
+nav{position:sticky;top:28px;align-self:start}nav a{display:block;padding:6px 2px;text-decoration:none}nav a:hover{text-decoration:underline}span{font:600 12px/1.2 ui-monospace,monospace;color:#007064;margin-right:11px}
+h1{font-size:36px;margin:0;letter-spacing:-1.2px}h2{font-size:23px;margin:0;letter-spacing:-.5px}header{margin-bottom:24px}header p,section p{max-width:710px}small{color:#416469;display:block}section{border-top:1px solid #cddfdf;padding:28px 0 40px;scroll-margin-top:16px}img{display:block;max-width:100%;max-height:720px;height:auto;width:auto;border-radius:10px}#mini img{width:368px}#app-audio img{width:408px}#languages img,#participants img{width:326px}#mobile img{width:312px}kbd{float:right;font:600 15px -apple-system;color:#335b5a;padding:5px 9px;border:1px solid #bfdbd8;border-radius:7px;background:white}b{color:#006a5b}footer{padding:12px;border-top:1px solid #cddfdf;font-size:14px}
+@media(max-width:780px){main{display:flex;flex-direction:column;padding:22px;gap:28px}
+nav{position:static;display:grid;grid-template-columns:1fr 1fr;width:100%;font-size:14px}
+h1{font-size:29px}header{margin-bottom:18px}span{margin-right:7px}nav a{padding:3px}h2{font-size:20px}}
+</style>
+<main>
+<nav aria-label="기능별 화면"><a href="#conversation"><span>01</span>통역과 환율</a>
+<a href="#units"><span>02</span>단위 변환</a>
+<a href="#app-audio"><span>03</span>영상 자막</a>
+<a href="#mini"><span>04</span>미니 창</a>
+<a href="#languages"><span>05</span>다국어 자막</a>
+<a href="#board"><span>06</span>공유 보드</a>
+<a href="#participants"><span>07</span>이름과 사진</a>
+<a href="#participant"><span>08</span>브라우저 참여</a>
+<a href="#mobile"><span>09</span>글과 음성 답변</a>
+<a href="#report"><span>10</span>대화 보고서</a></nav>
+<article><header><b>Speedwagon STS · @VERSION@</b><h1>Mac에서 통역 시작하기</h1>
+<small>Apple Silicon · macOS 14 이상 · 로컬 개발용 임시 서명 · Apple 공증 미적용</small>
+<p>압축을 풀고 <b>Speedwagon STS.app</b>을 여세요. 왼쪽 위 메뉴에서 <b>엔진 설정 → 로컬 → 다운로드</b>로 모델을 설치합니다. 창 위의 요정을 눌러 한 문장 통역으로 먼저 인사해 보세요.</p>
+<p>통역은 설치 후 오프라인으로 가능합니다. 환율 조회와 인터넷 링크 공유는 네트워크를 사용합니다. 서버 모드를 고르면 음성이 설정한 서버로 전송됩니다.</p>
+<small>예시 회의와 가상 참가자로 캡처한 화면입니다. 그림을 누르면 크게 볼 수 있습니다.</small></header>
+<section id="conversation">
+<h2><span>01</span>통역과 환율 <kbd>⇧⌘U</kbd></h2>
+<p>지구본으로 자막을 더하고, 자막 아래 금액을 눌러 기준일과 원화 환산값을 확인하세요.</p>
+<a href="docs/macOS/images/conversation.png"><img src="docs/macOS/images/conversation.png" alt="통역과 환율 예시 화면" ></a>
+</section>
+<section id="units">
+<h2><span>02</span>단위 변환 <kbd>⇧⌘U</kbd></h2>
+<p>6피트는 1.8288미터입니다. 자막 아래 값을 누르면 오른쪽 서랍에서 단위를 바꾸거나 결과를 복사할 수 있습니다.</p>
+<a href="docs/macOS/images/units.png"><img src="docs/macOS/images/units.png" alt="단위 변환 예시 화면" loading="lazy"></a>
+</section>
+<section id="app-audio">
+<h2><span>03</span>영상 자막</h2>
+<p>상대방 → 나 옆의 슬라이더에서 특정 앱을 선택하세요. Safari나 Chrome을 지정하고 재생을 자막만으로 두면 영상에 집중할 수 있습니다.</p>
+<a href="docs/macOS/images/app-audio.png"><img src="docs/macOS/images/app-audio.png" alt="영상 자막 예시 화면" loading="lazy"></a>
+</section>
+<section id="mini">
+<h2><span>04</span>미니 창 <kbd>⇧⌘M</kbd></h2>
+<p>다른 앱을 보면서 최근 한 문장과 환산값을 확인하세요. 요정의 날갯짓과 윙크는 엔진 설정에서 끌 수 있습니다. 노란 버튼으로 창을 최소화해도 통역은 계속됩니다.</p>
+<a href="docs/macOS/images/mini.png"><img src="docs/macOS/images/mini.png" alt="미니 창 예시 화면" loading="lazy"></a>
+</section>
+<section id="languages">
+<h2><span>05</span>다국어 자막</h2>
+<p>로컬 엔진을 선택한 다음 지구본에서 볼 언어를 고르세요. 다음 발언부터 적용됩니다. 참가자에게 공유하려면 보드에서 별도로 켜세요.</p>
+<a href="docs/macOS/images/languages.png"><img src="docs/macOS/images/languages.png" alt="다국어 자막 예시 화면" loading="lazy"></a>
+</section>
+<section id="board">
+<h2><span>06</span>공유 보드 <kbd>⇧⌘B</kbd></h2>
+<p>보드에 바로 그리거나 화면 선택에서 공유할 창 하나를 고르세요. 원격 참여는 링크 공유에서 시작합니다. 초대 링크를 아는 사람은 누구나 참여할 수 있습니다.</p>
+<a href="docs/macOS/images/board.png"><img src="docs/macOS/images/board.png" alt="공유 보드 예시 화면" loading="lazy"></a>
+</section>
+<section id="participants">
+<h2><span>07</span>이름과 사진</h2>
+<p>참가자 수를 누르면 이름, 사진, 발언자를 확인할 수 있습니다. 사진을 고르지 않으면 이름의 첫 글자가 보입니다.</p>
+<a href="docs/macOS/images/participants.png"><img src="docs/macOS/images/participants.png" alt="이름과 사진 예시 화면" loading="lazy"></a>
+</section>
+<section id="participant">
+<h2><span>08</span>브라우저 참여</h2>
+<p>자막과 답변에서 공유를 허용하면 참가자가 자막과 답변 언어를 각각 고를 수 있습니다. 처음 인터넷 링크를 만들 때는 안내서에 따라 포함된 터널 설치 스크립트를 실행하세요.</p>
+<a href="docs/macOS/images/participant.png"><img src="docs/macOS/images/participant.png" alt="브라우저 참여 예시 화면" loading="lazy"></a>
+</section>
+<section id="mobile">
+<h2><span>09</span>글과 음성 답변</h2>
+<p>브라우저에서 글로 답하거나 HTTPS 링크에서 마이크를 허용하세요. 버튼을 길게 누르고 녹음 표시가 뜨면 한 번에 12초까지 말할 수 있습니다. 놓으면 전송되고 Esc로 취소합니다.</p>
+<a href="docs/macOS/images/mobile.png"><img src="docs/macOS/images/mobile.png" alt="글과 음성 답변 예시 화면" loading="lazy"></a>
+</section>
+<section id="report">
+<h2><span>10</span>대화 보고서 <kbd>⇧⌘R</kbd></h2>
+<p>모든 통역 방향과 참가자 답변을 중지하세요. 보고서에서 대화 대조와 편집을 마친 뒤 앱을 닫기 전에 PDF로 저장하세요. 자동 작성에는 macOS 26 이상의 지원 기기와 Apple Intelligence가 필요합니다.</p>
+<a href="docs/macOS/images/report.png"><img src="docs/macOS/images/report.png" alt="대화 보고서 예시 화면" loading="lazy"></a>
+</section>
+<footer><a href="docs/macOS/README.ko.md">한국어 안내</a> · <a href="docs/macOS/Guide.ko.md">설정과 문제 해결</a> · <a href="https://github.com/gnh1201/speedwagon-sts-win-client/tree/@COMMIT@">이 빌드의 소스 코드</a> · <a href="LICENSE">GPL-3.0-or-later</a></footer>
+</article></main></html>
