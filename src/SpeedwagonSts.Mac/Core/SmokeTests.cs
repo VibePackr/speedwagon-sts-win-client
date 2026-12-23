@@ -50,6 +50,8 @@ internal static partial class SmokeTests
         Check(LocalEngineHost.IsReferenceText("We will launch the product.") &&
               !LocalEngineHost.IsReferenceText("The meetings? It's nine tomorrow morning.") &&
               !LocalEngineHost.IsReferenceText("내일 아침 9시에 만나요."), "Translation reference filter");
+        Check(MacClient.IsUnshare("""{"action":"unshare","id":-1}""") &&
+              !MacClient.IsUnshare("""{"action":"guestCaption","source":"unshare"}"""), "End share request");
         var mic = new PipelineSettings();
         SpeakerGuard.Rendered(new byte[3840]);
         Check(!SpeakerGuard.Mute(mic, true), "Idle output muted capture");

@@ -192,7 +192,7 @@ internal sealed partial class BoardServer
             while (!ct.IsCancellationRequested)
             {
                 var context = await listener.GetContextAsync().WaitAsync(ct);
-                if (!_capacity.Wait(0)) { context.Response.StatusCode = 503; context.Response.Close(); continue; }
+                if (!_capacity.Wait(0)) { Refuse(context.Response); continue; }
                 _ = Serve(context, ct);
             }
         }
@@ -208,6 +208,13 @@ internal sealed partial class BoardServer
                 tunnel.Dispose();
             }
         }
+    }
+
+    // A visitor who has already gone must not end the share for everyone else.
+    static void Refuse(HttpListenerResponse response)
+    {
+        try { response.StatusCode = 503; response.Close(); }
+        catch (Exception ex) when (ex is IOException or HttpListenerException or ObjectDisposedException or InvalidOperationException) { }
     }
 
     async Task Serve(HttpListenerContext ctx, CancellationToken ct)

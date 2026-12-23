@@ -7,6 +7,21 @@ namespace SpeedwagonSts.Client.Core.Local;
 
 internal static class MacEngines
 {
+    // Pin each arm64 release together with its digest. Updating a Windows
+    // build number must not invalidate downloads on a Mac.
+    const string CrispBuild = "v0.8.61";
+    const string LlamaBuild = "b13589";
+
+    public static readonly EngineComponent CrispAsr = new($"CrispASR {CrispBuild} (arm64)",
+        $"https://github.com/CrispStrobe/CrispASR/releases/download/{CrispBuild}/crispasr-macos-arm64.tar.gz",
+        Path.Combine(LocalEngineCatalog.EnginesDir, $"crispasr-{CrispBuild}", "crispasr"), 20_000_000)
+        { Sha256 = "d01952d298a0e9f865b0bb73fb83996acc9e54119445e6582405fdc6068f3e5e" };
+
+    public static readonly EngineComponent Llama = new($"llama.cpp {LlamaBuild} (arm64)",
+        $"https://github.com/ggml-org/llama.cpp/releases/download/{LlamaBuild}/llama-{LlamaBuild}-bin-macos-arm64.tar.gz",
+        Path.Combine(LocalEngineCatalog.EnginesDir, $"llama-{LlamaBuild}", "llama-server"), 18_000_000)
+        { Sha256 = "333f031154906af5e36eaab3474e3fdd9bf91a001b90e8a09075f2bf037f94b3" };
+
     public static void Extract(string archive, string executable, string digest)
     {
         using var file = File.OpenRead(archive);
@@ -24,6 +39,8 @@ internal static class MacEngines
             var root = stage.GetDirectories().Single();
             if (!File.Exists(Path.Combine(root.FullName, Path.GetFileName(executable))))
                 throw new InvalidDataException(Path.GetFileName(executable));
+            // Only a folder without its executable is reinstalled. Move cannot replace what is left of it.
+            if (Directory.Exists(target)) Directory.Delete(target, true);
             Directory.Move(root.FullName, target);
         }
         finally { stage.Delete(true); }

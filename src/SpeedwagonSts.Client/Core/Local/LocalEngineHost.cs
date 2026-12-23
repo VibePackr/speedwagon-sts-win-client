@@ -6,9 +6,6 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
-#if MACOS
-using System.Text.RegularExpressions;
-#endif
 
 namespace SpeedwagonSts.Client.Core.Local;
 
@@ -19,10 +16,14 @@ public sealed record SttResult(string Text, string Language, int LatencyMs, doub
 /// whisper-server (STT) and llama-server (MT) as child processes on loopback ports,
 /// and Supertonic TTS in-process. Child processes are tied to a Job object, so they die with this app.
 /// </summary>
-public sealed class LocalEngineHost : IAsyncDisposable
+public sealed partial class LocalEngineHost : IAsyncDisposable
 {
+#if MACOS
     static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         { Timeout = TimeSpan.FromSeconds(60) };
+#else
+    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
+#endif
 
     readonly SemaphoreSlim _startLock = new(1, 1);
 #if !MACOS
@@ -34,40 +35,12 @@ public sealed class LocalEngineHost : IAsyncDisposable
     int _llamaPort;
 
     bool _vulkanFailed;
-#if MACOS
-    bool _mtMetalFailed;
-    bool _mtMetal;
-
-    void StartMacTranslator(LocalEngineSettings settings)
-    {
-        Kill(ref _llama);
-        _llamaPort = FreePort();
-        _mtMetal = settings.SttGpu && !_mtMetalFailed;
-        RaiseLog($"{Strings.LogMtStart} · {(_mtMetal ? "Metal" : "CPU")}");
-        // 2048 tokens per slot. Speech uses slots 0–1 and additional subtitles 2–3.
-        _llama = StartProcess(LocalEngineCatalog.LlamaServerExe,
-            $"-m \"{LocalEngineCatalog.MtModelPath}\" -t {settings.Threads} -c 8192 -np 4 -ngl {(_mtMetal ? 50 : 0)} --jinja --no-webui " +
-            $"--host 127.0.0.1 --port {_llamaPort}", "llama");
-    }
-#endif
 
     WhisperProc StartWhisper(SttModelInfo stt, int ctx, int threads, bool gpu)
     {
         int port = FreePort();
         var model = LocalEngineCatalog.SttModelPath(stt.Id);
-#if MACOS
-        if (!stt.IsLlama)
-        {
-            // A first guest reply must not restart the recognizer while the
-            // host is speaking. Cohere ignores -ac. Size Whisper for a 12 s turn.
-            ctx = stt.IsCohere ? int.MaxValue : Math.Max(ctx, 12000 / 20 + 64);
-            string backend = stt.IsCohere ? "cohere_v2" : $"whisper -ac {ctx} -bo 1 -bs 1";
-            RaiseLog($"CrispASR · {stt.File} · {(gpu ? "Metal" : "CPU")}");
-            var crisp = StartProcess(LocalEngineCatalog.CrispAsrExe,
-                $"--server --backend {backend} -m \"{model}\" -t {threads} {(gpu ? "" : "--no-gpu")} --host 127.0.0.1 --port {port}", "crispasr");
-            return new WhisperProc { Process = crisp, Port = port, Ctx = ctx, Gpu = gpu, Model = stt };
-        }
-#else
+#if !MACOS
         if (stt.IsCohere)
         {
             // Cohere Transcribe 2 handles up to 35 s per pass, so there is no audio context to size.
@@ -88,7 +61,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
             return new WhisperProc { Process = llama, Port = port, Ctx = int.MaxValue, Gpu = false, Model = stt };
         }
 #if MACOS
-        throw new NotSupportedException(stt.Engine);
+        return StartMacRecognizer(stt, ctx, threads, gpu, port, model);
 #else
         RaiseLog(string.Format(Strings.LogSttStartWhisper, stt.File, ctx, (gpu ? "GPU Vulkan" : "CPU")));
         var proc = StartProcess(gpu ? LocalEngineCatalog.WhisperVulkanExe : LocalEngineCatalog.WhisperServerExe,
@@ -141,11 +114,10 @@ public sealed class LocalEngineHost : IAsyncDisposable
                 ? string.Format(Strings.SttBothLanguages, Name(p.KoModel), Dev(p.KoModel))
                 : string.Format(Strings.SttPerLanguage, Name(p.KoModel), Dev(p.KoModel), Name(p.EnModel), Dev(p.EnModel));
             int threads = Settings.Threads;
-            var label = string.Format(Strings.EngineDescription, stt, threads, LocalEngineCatalog.Tts(Settings.TtsModel).Id);
 #if MACOS
-            if (_mtMetal) return Regex.Replace(label, @"Hy-MT3 1\.8B \([^)]+\)", "Hy-MT3 1.8B (Metal)");
+            if (_mtMetal) return MetalDescription(stt);
 #endif
-            return label;
+            return string.Format(Strings.EngineDescription, stt, threads, LocalEngineCatalog.Tts(Settings.TtsModel).Id);
         }
     }
 
@@ -213,13 +185,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
                 }
             }
 #if MACOS
-            try { await WaitReadyAsync($"http://127.0.0.1:{_llamaPort}/health", _llama!, Strings.EngineNameMt, ct); }
-            catch (Exception ex) when (_mtMetal && !ct.IsCancellationRequested && ex is InvalidOperationException or TimeoutException)
-            {
-                _mtMetalFailed = true;
-                StartMacTranslator(s);
-                await WaitReadyAsync($"http://127.0.0.1:{_llamaPort}/health", _llama!, Strings.EngineNameMt, ct);
-            }
+            await WaitForMacTranslatorAsync(s, ct);
 #else
             await WaitReadyAsync($"http://127.0.0.1:{_llamaPort}/health", _llama!, Strings.EngineNameMt, ct);
 #endif
@@ -282,54 +248,25 @@ public sealed class LocalEngineHost : IAsyncDisposable
             var text = CollapseRepeats(raw);
             // EN↔KO only: in auto mode the script tells us the language (Hangul → ko, anything else → en).
             // Cohere models write Korean speech in Hangul even when asked for English: then it is Korean.
+#if MACOS
             var code = TranscriptLanguage(text, language);
+#else
+            var code = language == "ko" ? "ko" : IsMostlyHangul(text) ? "ko" : "en";
+#endif
             return new SttResult(text, code, (int)sw.ElapsedMilliseconds, 0, modelId, w.Gpu ? "gpu" : "cpu", raw);
         }
         finally { w.Lock.Release(); }
     }
 
 #if MACOS
-    // Reuse nearby bilingual examples only when a content word occurs again.
-    readonly Queue<(string English, string Korean)> _examples = new();
-    public void BeginConversation() { lock (_examples) _examples.Clear(); }
-
-    // A longer example can make the translator complete a fragment with a previous
-    // sentence or value. Keep multi-sentence and numeric examples out of the prompt.
-    internal static bool IsReferenceText(string text) =>
-        text.Length is > 0 and <= 180 && !text.Any(char.IsDigit) &&
-        !Regex.IsMatch(text, @"[\r\n]|[.!?。？！]\s*\p{L}");
-
-    string References(string text, bool toKorean)
-    {
-        if (!toKorean || Regex.Count(text, @"\b[a-zA-Z]+(?:['’][a-zA-Z]+)?\b") < 3) return "";
-        var words = Regex.Matches(text.ToLowerInvariant(), @"\b[a-z]{4,}\b")
-            .Select(m => m.Value).Except(["this", "that", "what", "have", "will", "from", "with", "your",
-                "they", "then", "about", "when", "would", "there", "their", "should", "could", "were", "need"]).ToArray();
-        if (words.Length == 0) return "";
-        lock (_examples)
-        {
-            var hints = _examples.Reverse().Where(pair => words.Any(word =>
-                Regex.IsMatch(pair.English, @"\b" + word + @"\b", RegexOptions.IgnoreCase)))
-                .Take(2).Select(pair => $"{pair.English} translates to {pair.Korean}").ToArray();
-            return hints.Length == 0 ? "" : "Reference the following translations:\n" + string.Join("\n", hints) + "\n\n";
-        }
-    }
-#endif
-
-    /// <summary>Stream a translation; onDelta receives text pieces as they are generated.</summary>
-    public Task<string> TranslateAsync(string text, string targetLang, Action<string> onDelta, CancellationToken ct) =>
-        TranslateTextAsync(text, targetLang == "ko" ? "Korean" : "English", targetLang == "ko" ? 0 : 1, onDelta, ct);
-
-#if MACOS
-    internal Task<string> TranslateCaptionAsync(string text, CaptionLanguage language, int lane, CancellationToken ct)
-    {
-        if (lane is not (0 or 1)) throw new ArgumentOutOfRangeException(nameof(lane));
-        return TranslateTextAsync(text, language.Name, 2 + lane, _ => { }, ct);
-    }
-#endif
-
     async Task<string> TranslateTextAsync(string text, string target, int slot, Action<string> onDelta, CancellationToken ct)
     {
+#else
+    /// <summary>Stream a translation; onDelta receives text pieces as they are generated.</summary>
+    public async Task<string> TranslateAsync(string text, string targetLang, Action<string> onDelta, CancellationToken ct)
+    {
+        string target = targetLang == "ko" ? "Korean" : "English";
+#endif
         // Official Hy-MT3 default-translation prompt (no system prompt).
         var prompt = $"Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}";
 #if MACOS
@@ -345,7 +282,11 @@ public sealed class LocalEngineHost : IAsyncDisposable
             ["max_tokens"] = Math.Clamp(text.Length * 4, 64, 400),
             ["cache_prompt"] = true,
             // One slot per direction: the fixed instruction prefix stays in that slot's KV cache.
+#if MACOS
             ["id_slot"] = slot,
+#else
+            ["id_slot"] = targetLang == "ko" ? 0 : 1,
+#endif
         };
         using var msg = new HttpRequestMessage(HttpMethod.Post, $"http://127.0.0.1:{_llamaPort}/v1/chat/completions")
         {
@@ -364,18 +305,13 @@ public sealed class LocalEngineHost : IAsyncDisposable
             sb.Append(delta);
             onDelta(delta);
         }
-        var result = sb.ToString().Trim();
 #if MACOS
-        if (slot < 2 && IsReferenceText(text) && IsReferenceText(result))
-        {
-            lock (_examples)
-            {
-                _examples.Enqueue(slot == 0 ? (text, result) : (result, text));
-                if (_examples.Count > 8) _examples.Dequeue();
-            }
-        }
-#endif
+        var result = sb.ToString().Trim();
+        RememberTranslation(text, slot, result);
         return result;
+#else
+        return sb.ToString().Trim();
+#endif
     }
 
     /// <param name="speed">Total speaking rate; the part above <see cref="LocalEngineSettings.ModelSpeedLimit"/> is done by time-stretch.</param>
@@ -426,14 +362,6 @@ public sealed class LocalEngineHost : IAsyncDisposable
             kept.Add(p);
         }
         return string.Join(" ", kept).Trim();
-    }
-
-    internal static string TranscriptLanguage(string text, string requested)
-    {
-        if (requested != "ko") return IsMostlyHangul(text) ? "ko" : "en";
-        // Cohere can return English even with a Korean hint. Keep mixed Korean / English terms.
-        if (text.Any(c => c is >= '\uAC00' and <= '\uD7A3' or >= '\u1100' and <= '\u11FF' or >= '\u3130' and <= '\u318F')) return "ko";
-        return text.Any(char.IsAsciiLetter) ? "en" : "ko";
     }
 
     static bool IsMostlyHangul(string text)

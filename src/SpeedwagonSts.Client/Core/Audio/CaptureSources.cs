@@ -1,12 +1,26 @@
+#if !MACOS
 using SpeedwagonSts.Client.Resources;
 using System.Runtime.InteropServices;
 using NAudio.CoreAudioApi;
 using NAudio.CoreAudioApi.Interfaces;
 using NAudio.Wasapi.CoreAudioApi.Interfaces;
+#endif
 using NAudio.Wave;
 
 namespace SpeedwagonSts.Client.Core;
 
+public interface ICaptureSource : IDisposable
+{
+    string Description { get; }
+    WaveFormat WaveFormat { get; }
+    /// <summary>(buffer, byteCount) on the capture thread.</summary>
+    event Action<byte[], int>? DataAvailable;
+    event Action<Exception?>? Stopped;
+    void Start();
+    void Stop();
+}
+
+#if !MACOS
 public static class CaptureSourceFactory
 {
     public static async Task<ICaptureSource> CreateAsync(PipelineSettings s)
@@ -250,3 +264,4 @@ sealed class ProcessLoopbackSource : ICaptureSource
         }
     }
 }
+#endif

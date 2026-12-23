@@ -141,20 +141,7 @@ static class Mp3Decoder
     {
         using var ms = new MemoryStream(mp3, writable: false);
 #if MACOS
-        if (WavDurationMs(mp3) == 0)
-        {
-            using var file = new NLayer.MpegFile(ms);
-            return Resample(new MpegSamples(file), targetRate);
-        }
-        using var wave = new WaveFileReader(ms);
-        return Resample(wave.ToSampleProvider(), targetRate);
-    }
-
-    sealed class MpegSamples(NLayer.MpegFile file) : ISampleProvider
-    {
-        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(file.SampleRate, file.Channels);
-        public int Read(float[] buffer, int offset, int count) => file.ReadSamples(buffer, offset, count);
-    }
+        var reader = MacClipReader.Open(ms, WavDurationMs(mp3) > 0);
 #else
         WaveStream reader;
         if (mp3.Length > 12 && mp3[0] == 'R' && mp3[1] == 'I' && mp3[2] == 'F' && mp3[3] == 'F')
@@ -170,21 +157,20 @@ static class Mp3Decoder
                 reader = new StreamMediaFoundationReader(ms); // fallback if the ACM MP3 codec is unavailable
             }
         }
-        using (reader) return Resample(reader.ToSampleProvider(), targetRate);
-    }
 #endif
+        using (reader)
+        {
+            ISampleProvider sp = reader.ToSampleProvider();
+            if (sp.WaveFormat.Channels == 2) sp = new StereoToMonoSampleProvider(sp) { LeftVolume = 0.5f, RightVolume = 0.5f };
+            else if (sp.WaveFormat.Channels > 2) throw new NotSupportedException(Strings.MultichannelMp3);
+            if (sp.WaveFormat.SampleRate != targetRate) sp = new WdlResamplingSampleProvider(sp, targetRate);
 
-    static float[] Resample(ISampleProvider sp, int targetRate)
-    {
-        if (sp.WaveFormat.Channels == 2) sp = new StereoToMonoSampleProvider(sp) { LeftVolume = 0.5f, RightVolume = 0.5f };
-        else if (sp.WaveFormat.Channels > 2) throw new NotSupportedException(Strings.MultichannelMp3);
-        if (sp.WaveFormat.SampleRate != targetRate) sp = new WdlResamplingSampleProvider(sp, targetRate);
-
-        var result = new List<float>(targetRate * 4);
-        var buf = new float[targetRate / 4];
-        int n;
-        while ((n = sp.Read(buf, 0, buf.Length)) > 0) result.AddRange(buf.AsSpan(0, n));
-        return TrimSilence(result, targetRate);
+            var result = new List<float>(targetRate * 4);
+            var buf = new float[targetRate / 4];
+            int n;
+            while ((n = sp.Read(buf, 0, buf.Length)) > 0) result.AddRange(buf.AsSpan(0, n));
+            return TrimSilence(result, targetRate);
+        }
     }
 
     /// <summary>

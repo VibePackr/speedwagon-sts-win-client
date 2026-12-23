@@ -28,7 +28,9 @@ public sealed record TtsModelInfo(string Id, string Label, string Repo, string R
 /// <summary>A file or archive the local engine needs, with where it comes from.</summary>
 public sealed record EngineComponent(string Name, string Url, string TargetPath, long ApproxBytes, bool IsZip = false, string? ZipMarker = null)
 {
+#if MACOS
     public string? Sha256 { get; init; }
+#endif
     public bool Installed => IsZip ? File.Exists(Path.Combine(TargetPath, ZipMarker!)) : File.Exists(TargetPath);
 }
 
@@ -53,8 +55,8 @@ public static class LocalEngineCatalog
     public static string EnginesDir => Path.Combine(Root, "engines");
     public static string ModelsDir => Path.Combine(Root, "models");
 #if MACOS
-    public static string CrispAsrExe => Path.Combine(EnginesDir, $"crispasr-{CrispAsrBuild}", "crispasr");
-    public static string LlamaServerExe => Path.Combine(EnginesDir, $"llama-{LlamaBuild}", "llama-server");
+    public static string CrispAsrExe => MacEngines.CrispAsr.TargetPath;
+    public static string LlamaServerExe => MacEngines.Llama.TargetPath;
     public static bool VulkanSttAvailable => false;
     public static bool VulkanDriverAvailable => false;
     public static bool GpuAvailableFor(SttModelInfo stt) => !stt.IsLlama;
@@ -131,14 +133,8 @@ public static class LocalEngineCatalog
         var list = new List<EngineComponent>
         {
 #if MACOS
-            new($"CrispASR {CrispAsrBuild} (arm64)",
-                $"https://github.com/CrispStrobe/CrispASR/releases/download/{CrispAsrBuild}/crispasr-macos-arm64.tar.gz",
-                CrispAsrExe, 20_000_000)
-                { Sha256 = "d01952d298a0e9f865b0bb73fb83996acc9e54119445e6582405fdc6068f3e5e" },
-            new($"llama.cpp {LlamaBuild} (arm64)",
-                $"https://github.com/ggml-org/llama.cpp/releases/download/{LlamaBuild}/llama-{LlamaBuild}-bin-macos-arm64.tar.gz",
-                LlamaServerExe, 18_000_000)
-                { Sha256 = "333f031154906af5e36eaab3474e3fdd9bf91a001b90e8a09075f2bf037f94b3" },
+            MacEngines.CrispAsr,
+            MacEngines.Llama,
 #else
             new($"whisper.cpp {WhisperBuild} (BLAS)",
                 $"https://github.com/ggml-org/whisper.cpp/releases/download/{WhisperBuild}/whisper-blas-bin-x64.zip",
@@ -239,8 +235,14 @@ public static class LocalEngineInstaller
         for (int i = 0; i < missing.Count; i++)
         {
             var c = missing[i];
-            var download = c.IsZip || c.Sha256 != null ? Path.Combine(LocalEngineCatalog.Root, "downloads", Path.GetFileName(new Uri(c.Url).LocalPath)) : c.TargetPath;
+#if MACOS
+            var download = c.IsZip || c.Sha256 != null
+                ? Path.Combine(LocalEngineCatalog.Root, "downloads", Path.GetFileName(new Uri(c.Url).LocalPath))
+                : c.TargetPath;
             progress.Report(new Progress(c.Name, 0, c.ApproxBytes, i + 1, missing.Count));
+#else
+            var download = c.IsZip ? Path.Combine(LocalEngineCatalog.Root, "downloads", Path.GetFileName(new Uri(c.Url).LocalPath)) : c.TargetPath;
+#endif
             await DownloadAsync(c, download, p => progress.Report(new Progress(c.Name, p.Done, p.Total, i + 1, missing.Count)), ct);
 #if MACOS
             if (c.Sha256 != null)

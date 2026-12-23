@@ -35,7 +35,9 @@ public sealed class InterpreterPipeline : IAsyncDisposable
     public event Action<ConnectionState>? StateChanged;
     public event Action<JsonObject>? ServerEvent;
     public event Action<string>? Log;
+#if MACOS
     public event Action<Exception>? CaptureFailed;
+#endif
     /// <summary>Input RMS (0..1) of each frame actually sent; 0 while half-duplex muted.</summary>
     public event Action<float, bool>? Level;
 
@@ -69,12 +71,10 @@ public sealed class InterpreterPipeline : IAsyncDisposable
             _framer = new Pcm16kFramer(_source.WaveFormat);
             _framer.FrameReady += OnFrame;
             _source.DataAvailable += (buf, n) => _framer.Write(buf, 0, n);
-            _source.Stopped += ex =>
-            {
-                if (ex == null) return;
-                RaiseLog(string.Format(Strings.LogInputStopped, ex.Message));
-                CaptureFailed?.Invoke(ex);
-            };
+            _source.Stopped += ex => { if (ex != null) RaiseLog(string.Format(Strings.LogInputStopped, ex.Message)); };
+#if MACOS
+            _source.Stopped += ex => { if (ex != null) CaptureFailed?.Invoke(ex); };
+#endif
 
             _session = _sessionFactory(() => _settings);
             _session.Log += RaiseLog;

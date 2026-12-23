@@ -6,6 +6,31 @@ using SpeedwagonSts.Client.Resources;
 
 namespace SpeedwagonSts.Client.Core;
 
+// Keep the same lifetime as the Windows WaveStream while sharing the
+// channel mixing, resampling and trimming code in Mp3Decoder.
+internal sealed class MacClipReader(ISampleProvider samples, IDisposable decoder) : IDisposable
+{
+    public static MacClipReader Open(Stream stream, bool wav)
+    {
+        if (wav)
+        {
+            var reader = new WaveFileReader(stream);
+            return new MacClipReader(reader.ToSampleProvider(), reader);
+        }
+        var file = new NLayer.MpegFile(stream);
+        return new MacClipReader(new MpegSamples(file), file);
+    }
+
+    public ISampleProvider ToSampleProvider() => samples;
+    public void Dispose() => decoder.Dispose();
+
+    sealed class MpegSamples(NLayer.MpegFile file) : ISampleProvider
+    {
+        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(file.SampleRate, file.Channels);
+        public int Read(float[] buffer, int offset, int count) => file.ReadSamples(buffer, offset, count);
+    }
+}
+
 internal static class Native
 {
     public const string Library = "SpeedwagonMac";

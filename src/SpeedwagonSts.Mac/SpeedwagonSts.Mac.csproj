@@ -20,7 +20,7 @@
     <EmbeddedResource Include="Room.js" LogicalName="Speedwagon.Room.js" />
     <EmbeddedResource Include="Talk.js" LogicalName="Speedwagon.Talk.js" />
     <Compile Include="../SpeedwagonSts.Client/Core/**/*.cs"
-             Exclude="../SpeedwagonSts.Client/Core/Audio/AudioDeviceCatalog.cs;../SpeedwagonSts.Client/Core/Audio/CaptureSources.cs" />
+             Exclude="../SpeedwagonSts.Client/Core/Audio/AudioDeviceCatalog.cs" />
     <EmbeddedResource Include="../SpeedwagonSts.Client/Resources/*.resx" Link="Resources/%(Filename)%(Extension)" />
     <EmbeddedResource Update="../SpeedwagonSts.Client/Resources/Strings.resx">
       <StronglyTypedFileName>$(IntermediateOutputPath)Strings.Designer.cs</StronglyTypedFileName>

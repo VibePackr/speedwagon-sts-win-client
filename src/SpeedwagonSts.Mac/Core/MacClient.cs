@@ -49,7 +49,11 @@ internal sealed class MacClient
 
     public void Run()
     {
-        Command callback = text => _requests.Writer.TryWrite(text);
+        Command callback = text =>
+        {
+            if (IsUnshare(text)) _board?.Stop();
+            _requests.Writer.TryWrite(text);
+        };
         Frame frame = (data, length) => _board?.Publish(data, length);
         _ = Task.Run(ProcessRequests);
         sw_run(JsonSerializer.Serialize(new
@@ -61,6 +65,16 @@ internal sealed class MacClient
         _captions.Dispose();
         GC.KeepAlive(frame);
         GC.KeepAlive(callback);
+    }
+
+    // Requests run one at a time, and starting or finishing a direction can hold the queue for a while
+    // (permission dialog, last phrase). Ending a share must disconnect its guests without that wait.
+    // The queued request still runs, and covers a share that has not opened yet.
+    internal static bool IsUnshare(string text)
+    {
+        if (!text.Contains("\"unshare\"")) return false;
+        try { return JsonNode.Parse(text) is JsonObject message && message.Str("action") == "unshare"; }
+        catch (JsonException) { return false; }
     }
 
     static void Post(string kind, object? value = null, int id = -1) =>
