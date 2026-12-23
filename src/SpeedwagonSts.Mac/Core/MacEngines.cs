@@ -39,7 +39,10 @@ internal static class MacEngines
 
     public static async Task<int> RunChild(string[] args)
     {
-        if (args[1] != LocalEngineCatalog.CrispAsrExe && args[1] != LocalEngineCatalog.LlamaServerExe)
+        if (args[1] != LocalEngineCatalog.CrispAsrExe && args[1] != LocalEngineCatalog.LlamaServerExe &&
+            !(args[1] == BoardServer.TunnelExe && args.Length == 8 && args[2] == "tunnel" && args[3] == "--no-autoupdate" &&
+              args[4] == "--url" && args[6] == "--http-host-header" && args[5] == "http://" + args[7] &&
+              args[7].StartsWith("127.0.0.1:") && ushort.TryParse(args[7][10..], out _)))
             throw new ArgumentException("Unexpected engine path.");
         var info = new ProcessStartInfo(args[1]) { RedirectStandardInput = true };
         foreach (var arg in args.Skip(2)) info.ArgumentList.Add(arg);

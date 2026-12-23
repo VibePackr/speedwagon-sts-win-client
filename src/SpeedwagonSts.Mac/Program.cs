@@ -12,6 +12,11 @@ try
         await SmokeTests.BasicAsync();
         return 0;
     }
+    if (args is ["--test-dialogue"])
+    {
+        await SmokeTests.DialogueAsync();
+        return 0;
+    }
     if (args is ["--test-local", ..])
     {
         await SmokeTests.LocalAsync(args.Contains("--install"));

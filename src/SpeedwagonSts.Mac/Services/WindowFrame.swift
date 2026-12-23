@@ -12,6 +12,9 @@ struct WindowFrame: NSViewRepresentable {
             guard let window, applied != mini else { return }
             let initial = applied == nil
             applied = mini
+            // The transparent space around the fairy must not get a system rim or frame shadow.
+            window.styleMask.remove(.titled)
+            window.hasShadow = false
             window.isOpaque = false
             window.backgroundColor = .clear
             window.titleVisibility = .hidden

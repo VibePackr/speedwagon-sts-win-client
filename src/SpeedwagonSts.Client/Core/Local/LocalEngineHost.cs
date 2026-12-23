@@ -248,12 +248,38 @@ public sealed class LocalEngineHost : IAsyncDisposable
         finally { w.Lock.Release(); }
     }
 
+#if MACOS
+    // Reuse nearby bilingual examples only when a content word occurs again.
+    readonly Queue<(string English, string Korean)> _examples = new();
+    public void BeginConversation() { lock (_examples) _examples.Clear(); }
+
+    string References(string text, bool toKorean)
+    {
+        if (!toKorean) return "";
+        var words = System.Text.RegularExpressions.Regex.Matches(text.ToLowerInvariant(), @"\b[a-z]{4,}\b")
+            .Select(m => m.Value).Except(["this", "that", "what", "have", "will", "from", "with", "your",
+                "they", "then", "about", "when", "would", "there", "their", "should", "could", "were", "need"]).ToArray();
+        if (words.Length == 0) return "";
+        lock (_examples)
+        {
+            var hints = _examples.Reverse().Where(pair => words.Any(word =>
+                System.Text.RegularExpressions.Regex.IsMatch(pair.English, @"\b" + word + @"\b",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+                .Take(2).Select(pair => $"{pair.English} translates to {pair.Korean}").ToArray();
+            return hints.Length == 0 ? "" : "Reference the following translations:\n" + string.Join("\n", hints) + "\n\n";
+        }
+    }
+#endif
+
     /// <summary>Stream a translation; onDelta receives text pieces as they are generated.</summary>
     public async Task<string> TranslateAsync(string text, string targetLang, Action<string> onDelta, CancellationToken ct)
     {
         string target = targetLang == "ko" ? "Korean" : "English";
         // Official Hy-MT3 default-translation prompt (no system prompt).
         var prompt = $"Translate the following text into {target}. Note that you should only output the translated result without any additional explanation:\n\n{text}";
+#if MACOS
+        prompt = References(text, targetLang == "ko") + prompt;
+#endif
         var req = new JsonObject
         {
             ["messages"] = new JsonArray(new JsonObject { ["role"] = "user", ["content"] = prompt }),
@@ -283,7 +309,18 @@ public sealed class LocalEngineHost : IAsyncDisposable
             sb.Append(delta);
             onDelta(delta);
         }
-        return sb.ToString().Trim();
+        var result = sb.ToString().Trim();
+#if MACOS
+        if (text.Length is > 0 and <= 180 && result.Length is > 0 and <= 180)
+        {
+            lock (_examples)
+            {
+                _examples.Enqueue(targetLang == "ko" ? (text, result) : (result, text));
+                if (_examples.Count > 8) _examples.Dequeue();
+            }
+        }
+#endif
+        return result;
     }
 
     /// <param name="speed">Total speaking rate; the part above <see cref="LocalEngineSettings.ModelSpeedLimit"/> is done by time-stretch.</param>

@@ -13,6 +13,8 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
     var singleID: Int?
     var replaying: UUID?
     var history: [Line] = []
+    private var conversation: ConversationSpan?
+    var reports = [MeetingReport]()
     var logs: [String] = []
     var jobs: Set<String> = []
     var progress = 0.0
@@ -25,9 +27,11 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
     var apps = [String: String]()
     var selection: Int? = -1
     var follow = true
+    let links: BoardLinks
     private let callback: SendCommand
 
-    init(_ initial: Initial, _ callback: @escaping SendCommand) {
+    init(_ initial: Initial, frame: @escaping SendFrame = { _, _ in }, _ callback: @escaping SendCommand) {
+        links = BoardLinks(frame)
         self.callback = callback
         settings = initial.settings
         korean = initial.korean
@@ -102,6 +106,7 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
 
     func start(_ id: Int) {
         guard sessions[id] == nil else { return }
+        if sessions.isEmpty { conversation = ConversationSpan() }
         sessions[id] = Session()
         send("start", id)
     }
@@ -148,6 +153,8 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
             return try? JSONDecoder().decode(type, from: bytes)
         }
         switch kind {
+        case "board": links.receive(fields)
+        case "networks": links.addresses = value as? [String] ?? []
         case "installation":
             if let status = decode(Installation.self) { installation = status }
         case "progress":
@@ -166,6 +173,15 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
         case "stopped":
             sessions[id] = nil
             if singleID == id { singleID = nil }
+            if sessions.isEmpty, let span = conversation {
+                conversation = nil
+                if let input = span.finish(history) {
+                    let report = MeetingReport(input, korean: korean)
+                    reports.insert(report, at: 0)
+                    if reports.count > 10 { reports.removeLast().cancel() }
+                    report.write()
+                }
+            }
         case "level":
             sessions[id]?.level = fields["level"] as? Double ?? 0
             sessions[id]?.muted = fields["muted"] as? Bool ?? false
@@ -199,13 +215,15 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
             if history.count >= 50000 { history.removeFirst(1000) }
             history.append(Line(epoch: session.epoch, index: index, direction: id,
                                 name: settings.pipelines[id].name, folder: session.folder,
-                                microphone: settings.pipelines[id].inputKind == "CaptureDevice"))
+                                microphone: settings.pipelines[id].inputKind == "CaptureDevice",
+                                conversation: conversation?.id))
         }
         let i = existing ?? (history.count - 1)
         var line = history[i]
         let text = fields["text"] as? String ?? ""
         switch type {
         case "transcript":
+            line.recognized = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             line.language = fields["language"] as? String ?? ""
             line.source = text.isEmpty ? fields["raw_text"] as? String ?? "" : text
             if line.source.isEmpty { history.remove(at: i); return }

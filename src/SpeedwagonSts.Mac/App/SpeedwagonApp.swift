@@ -3,10 +3,10 @@ import SwiftUI
 @MainActor private var client: Client?
 
 @_cdecl("sw_run")
-@MainActor public func launch(_ initial: UnsafePointer<CChar>, _ callback: @escaping SendCommand) {
+@MainActor public func launch(_ initial: UnsafePointer<CChar>, _ callback: @escaping SendCommand, _ frame: @escaping SendFrame) {
     do {
         let initial = try JSONDecoder().decode(Initial.self, from: Data(String(cString: initial).utf8))
-        client = Client(initial, callback)
+        client = Client(initial, frame: frame, callback)
         SpeedwagonApp.main()
     } catch {
         NSLog("Speedwagon STS: %@", String(describing: error))
@@ -43,6 +43,12 @@ private struct SpeedwagonApp: App {
         .defaultSize(width: 640, height: 580)
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
+        Window(model.t("대화 보고서", "Conversation report"), id: "report") {
+            ReportView(model: model)
+        }.defaultSize(width: 666, height: 690).windowResizability(.contentMinSize)
+        Window("Speedwagon Board", id: "board") {
+            BoardView(model: model)
+        }.defaultSize(width: 960, height: 624).windowResizability(.contentMinSize)
         Settings { SettingsView(model: model) }
     }
 }

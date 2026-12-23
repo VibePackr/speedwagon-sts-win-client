@@ -51,6 +51,68 @@ internal static class SmokeTests
         using var options = new Microsoft.ML.OnnxRuntime.SessionOptions();
         Console.WriteLine($"PASS · language, microphone gate, PCM, ONNX · devices {AudioDeviceCatalog.Devices(DataFlow.Capture).Length} in / {AudioDeviceCatalog.Devices(DataFlow.Render).Length} out");
         await ServerAsync();
+        await BoardAsync();
+    }
+
+
+    static async Task BoardAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        var ct = timeout.Token;
+        var linked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var changed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var drawing = new TaskCompletionSource<BoardServer.Stroke>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int edits = 0;
+        var board = new BoardServer((type, data) =>
+        {
+            if (type == "links") linked.TrySetResult();
+            if (type == "peers" && (int)data == 2) changed.TrySetResult();
+            if (type == "stroke") { Interlocked.Increment(ref edits); drawing.TrySetResult((BoardServer.Stroke)data); }
+        }, false);
+        var serve = board.RunAsync(IPAddress.Loopback, false);
+        try
+        {
+            await linked.Task.WaitAsync(ct);
+            var page = new Uri(board.ViewLink);
+            string origin = page.GetLeftPart(UriPartial.Authority);
+            using var http = new HttpClient(new SocketsHttpHandler { UseProxy = false });
+            string html = await http.GetStringAsync(page, ct);
+            Check(html.Contains("Speedwagon Board") && !html.Contains(page.Fragment[1..]) &&
+                  !html.Contains(new Uri(board.EditLink).Fragment[1..]), "Board page");
+            async Task<ClientWebSocket> Join(string url, string role)
+            {
+                var peer = new ClientWebSocket();
+                peer.Options.Proxy = null;
+                peer.Options.SetRequestHeader("Origin", origin);
+                await peer.ConnectAsync(new Uri("ws://" + page.Authority + "/board"), ct);
+                await peer.SendAsync(Encoding.ASCII.GetBytes(new Uri(url).Fragment[1..]).AsMemory(), WebSocketMessageType.Text, true, ct);
+                var buffer = new byte[128];
+                int size = (await peer.ReceiveAsync(buffer.AsMemory(), ct)).Count;
+                Check(Encoding.ASCII.GetString(buffer, 0, size) == role, "Board role");
+                return peer;
+            }
+            using var read = await Join(board.ViewLink, "view");
+            using var write = await Join(board.EditLink, "draw");
+            await changed.Task.WaitAsync(ct);
+            board.Publish([255, 216, 1, 2, 255, 217]);
+            foreach (var peer in new[] { read, write })
+            {
+                var bytes = new byte[100];
+                var frame = await peer.ReceiveAsync(bytes.AsMemory(), ct);
+                Check(frame.MessageType == WebSocketMessageType.Binary && frame.Count == 6 && bytes[2] == 1, "Board frame");
+            }
+            const string stroke = """{"color":2,"width":5,"points":[[0,0.3],[0.4,1]]}""";
+            await read.SendAsync(Encoding.UTF8.GetBytes(stroke).AsMemory(), WebSocketMessageType.Text, true, ct);
+            while (board.Count > 1) await Task.Delay(10, ct);
+            Check(edits == 0, "Read-only peer changed drawing");
+            await write.SendAsync(Encoding.UTF8.GetBytes(stroke).AsMemory(), WebSocketMessageType.Text, true, ct);
+            var received = await drawing.Task.WaitAsync(ct);
+            Check(received.color == 2 && received.points[1][0] == 0.4 && edits == 1, "Collaborator stroke");
+        }
+        finally { board.Stop(); await serve.WaitAsync(ct); }
+        while (board.Count > 0) await Task.Delay(10, ct);
+        Check(new BoardServer((_, _) => { }, false).EditLink.Split('#')[1] != board.EditLink.Split('#')[1], "Invitation reused");
+        Console.WriteLine("PASS · board page, simultaneous viewer and editor, frames, role enforcement, pen and disconnect");
     }
 
     static async Task ServerAsync()
@@ -86,6 +148,66 @@ internal static class SmokeTests
         Check(await received.Task.WaitAsync(ct), "Audio metadata pairing");
         await socket.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "done", ct);
         Console.WriteLine("PASS · local WebSocket ready, config, audio frame, audio_meta");
+    }
+
+    public static async Task DialogueAsync()
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(5));
+        var ct = timeout.Token;
+        await using var host = new LocalEngineHost();
+        await host.EnsureStartedAsync(new PipelineSettings().MaxChunkMs, ct);
+        var mic = new PipelineSettings { SourceLang = "ko", InputKind = InputKind.CaptureDevice };
+        var speaker = new PipelineSettings { SourceLang = "en", InputKind = InputKind.SystemExceptSelf };
+        await using var outbound = new LocalSession(host, () => mic);
+        await using var inbound = new LocalSession(host, () => speaker);
+        Directory.CreateDirectory(".build");
+        Directory.CreateDirectory("dist");
+        using var recording = new WaveFileWriter("dist/Dialogue.wav", new WaveFormat(16000, 16, 1));
+        using var events = TextWriter.Synchronized(new StreamWriter(".build/dialogue.jsonl", false, new UTF8Encoding(false)));
+        int translations = 0, outputs = 0;
+        async Task Prepare(LocalSession session, int id)
+        {
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            session.StateChanged += state => { if (state == ConnectionState.Ready) ready.TrySetResult(); };
+            session.MessageReceived += e =>
+            {
+                if (e.Str("type") is not ("transcript" or "translation")) return;
+                events.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { kind = "event", id, value = e }));
+                Console.WriteLine($"  {e.Str("type")} · {e.Str("text")}");
+                if (e.Str("type") == "translation") Interlocked.Increment(ref translations);
+            };
+            session.AudioReceived += (_, bytes) => { if (bytes.Length > 100) Interlocked.Increment(ref outputs); };
+            session.Start();
+            await ready.Task.WaitAsync(ct);
+        }
+        await Prepare(outbound, 0);
+        await Prepare(inbound, 1);
+        string[] turns = [
+            "신제품 출시 일정을 정해 봅시다. 이번 주에 출시할 수 있나요?",
+            "We need more time because we found a problem with the payment system.",
+            "그럼 출시를 다음 주 월요일로 미루는 게 어떨까요?",
+            "I agree. We will launch next Monday.",
+            "제가 금요일까지 결제 오류를 수정하겠습니다.",
+            "I will send the test results on Friday. What about the advertising budget?",
+            "광고 예산은 아직 결정하지 않았습니다. 다음 회의에서 논의합시다.",
+            "Agreed. We will discuss the budget at our next meeting."
+        ];
+        for (int i = 0; i < turns.Length; i++)
+        {
+            bool ko = i % 2 == 0;
+            Console.WriteLine($"{i + 1} · {turns[i]}");
+            var session = ko ? outbound : inbound;
+            var audio = host.Synthesize(turns[i], ko ? "ko" : "en", ko ? "F1" : "M1").Wav;
+            var samples = Mp3Decoder.DecodeMono(audio, 16000).Select(v => (short)Math.Clamp(v * 32767, -32768, 32767)).ToArray();
+            int previous = translations, played = outputs;
+            var pcm = MemoryMarshal.AsBytes(samples.AsSpan()).ToArray();
+            recording.Write(pcm, 0, pcm.Length);
+            recording.Write(new byte[17600], 0, 17600);
+            foreach (var frame in pcm.Chunk(3200)) session.TrySendAudio(frame);
+            Check(await session.FlushAsync(TimeSpan.FromSeconds(40)), "Dialogue timeout");
+            Check(translations > previous && outputs > played, $"Turn {i + 1} did not produce speech");
+        }
+        Console.WriteLine($"PASS · {turns.Length} turns, {translations} translations, {outputs} synthesized clauses");
     }
 
     public static async Task LocalAsync(bool install)

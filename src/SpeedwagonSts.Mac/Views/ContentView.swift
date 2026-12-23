@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var model: Client
+    @Environment(\.openWindow) private var openWindow
     @State private var mini = false
     @State private var showLog = false
     @State private var editDirection = false
@@ -40,6 +41,11 @@ struct ContentView: View {
         .tint(Finish.teal)
         .preferredColorScheme(.light)
         .background(WindowFrame(mini: mini))
+        .onChange(of: model.reports.first?.id) {
+            if !mini && !editDirection && NSApp.isActive && NSApp.mainWindow?.isMiniaturized != true {
+                openWindow(id: "report")
+            }
+        }
         .sheet(isPresented: $editDirection) {
             VStack(spacing: 0) {
                 HStack {
@@ -82,6 +88,15 @@ struct ContentView: View {
                 Text(active ? t("통역 중", "Live") : t("대기", "Idle")).font(.caption.bold())
             }
             Spacer(minLength: 0)
+            if !mini {
+                Button { openWindow(id: "board") } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label(t("공유 보드", "Board"), systemImage: "rectangle.on.rectangle").fixedSize()
+                        Image(systemName: "rectangle.on.rectangle")
+                    }
+                }.buttonStyle(KeyStyle()).keyboardShortcut("b", modifiers: [.command, .shift])
+                    .help(t("화면 공유와 화이트보드", "Screen sharing and whiteboard"))
+            }
             Button { mini.toggle() } label: {
                 if mini { Image(systemName: "arrow.up.left.and.arrow.down.right") }
                 else { Label(t("미니", "Mini"), systemImage: "waveform.circle") }
@@ -115,13 +130,17 @@ struct ContentView: View {
                         .lineLimit(1).fontWeight(.semibold)
                     Image(systemName: "chevron.down").font(.caption.bold())
                 }
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().frame(maxWidth: 190, alignment: .leading)
+            }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(maxWidth: 170, alignment: .leading)
             if model.selected >= 0 {
                 Button { editDirection = true } label: { Image(systemName: "slider.horizontal.3") }
                     .buttonStyle(KeyStyle()).help(t("방향 설정", "Direction settings"))
             }
             Spacer(minLength: 0)
             Toggle(t("자동 스크롤", "Follow"), isOn: $model.follow).toggleStyle(.switch).controlSize(.mini).font(.caption)
+            Button { openWindow(id: "report") } label: {
+                Label(t("보고서", "Reports"), systemImage: "doc.text")
+            }.buttonStyle(KeyStyle()).keyboardShortcut("r", modifiers: [.command, .shift])
+                .help(t("완료된 대화 보고서", "Completed reports"))
             Button {
                 Transcript.save(model.filteredHistory, korean: model.korean)
             } label: { Label("CSV", systemImage: "square.and.arrow.down") }

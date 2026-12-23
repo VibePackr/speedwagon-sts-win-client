@@ -12,14 +12,21 @@ case "$mode" in
         for pid in $(pgrep -x SpeedwagonSTS || true); do
             if [[ "$(ps -p "$pid" -o command=)" == "$exe" ]]; then kill "$pid"; fi
         done ;;
-    --build|--test|--test-local) ;;
-    *) echo "Usage: $0 [--build|--test|--test-local|--verify|--debug|--logs|--telemetry]" >&2; exit 2 ;;
+    --build|--test|--test-local|--test-report|--test-dialogue) ;;
+    *) echo "Usage: $0 [--build|--test|--test-local|--test-report|--test-dialogue|--verify|--debug|--logs|--telemetry]" >&2; exit 2 ;;
 esac
 mkdir -p .build dist
 export CLANG_MODULE_CACHE_PATH="$PWD/.build/clang"
 export DOTNET_CLI_HOME="$PWD/.build/home" NUGET_PACKAGES="$PWD/.build/packages"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_GENERATE_ASPNET_CERTIFICATE=false
-if [[ "$mode" == --test ]]; then
+if [[ "$mode" == --test || "$mode" == --test-report || "$mode" == --test-dialogue ]]; then
+    swiftc -target arm64-apple-macos14.0 "$mac/Models/Settings.swift" "$mac/Services/ReportWriter.swift" \
+        "$mac/Services/ReportDocument.swift" tests/Report/main.swift -o .build/ReportTests
+    .build/ReportTests "$mode"
+    if [[ "$mode" == --test-report ]]; then exit 0; fi
+    swiftc -target arm64-apple-macos14.0 "$mac"/Models/*.swift "$mac"/Stores/*.swift \
+        "$mac"/Services/{Devices,CaptionCheck,ReportDocument,ReportWriter,Transcript}.swift tests/Meeting/main.swift -o .build/MeetingTests
+    .build/MeetingTests
     swiftc "$mac/Services/CaptionCheck.swift" tests/macOS/main.swift -o .build/CaptionCheckTests
     .build/CaptionCheckTests
     swiftc "$mac/Services/ReadAloud.swift" tests/ReadAloud/main.swift -o .build/VoiceTests
@@ -50,6 +57,7 @@ echo "$app"
 case "$mode" in
     --build) ;;
     --test|--test-local) "$exe" "$mode" ;;
+    --test-dialogue) "$exe" "$mode"; .build/MeetingTests --test-dialogue ;;
     --debug) lldb -- "$exe" ;;
     --logs|--telemetry)
         /usr/bin/open -n "$app"

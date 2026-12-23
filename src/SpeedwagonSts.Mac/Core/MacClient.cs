@@ -13,7 +13,9 @@ namespace SpeedwagonSts.Client.Core;
 internal sealed class MacClient
 {
     delegate void Command(string json);
-    [DllImport(Native.Library)] static extern void sw_run(string initial, Command callback);
+    delegate void Frame(IntPtr data, int length);
+    [DllImport(Native.Library)] static extern void sw_run(string initial, Command callback, Frame frame);
+    volatile BoardServer? _board;
     [DllImport(Native.Library)] static extern void sw_post(string json);
 
     static readonly JsonSerializerOptions Json = new()
@@ -39,12 +41,15 @@ internal sealed class MacClient
     public void Run()
     {
         Command callback = text => _requests.Writer.TryWrite(text);
+        Frame frame = (data, length) => _board?.Publish(data, length);
         _ = Task.Run(ProcessRequests);
         sw_run(JsonSerializer.Serialize(new
         {
             settings = _settings, korean = Korean, voices = VoiceCatalog.Fallback.Voices,
             installation = Installation(), root = LocalEngineCatalog.Root,
-        }, Json), callback);
+        }, Json), callback, frame);
+        _board?.Stop();
+        GC.KeepAlive(frame);
         GC.KeepAlive(callback);
     }
 
@@ -72,6 +77,9 @@ internal sealed class MacClient
                 }
                 switch (action)
                 {
+                    case "networks": Post("networks", BoardServer.Addresses().Select(a => a.ToString()).Distinct()); break;
+                    case "share": ShareBoard(message.Str("room")!, message.Str("address")!); break;
+                    case "unshare": _board?.Stop(); _board = null; break;
                     case "start": await Start(id, false); break;
                     case "single": await Start(id, true); break;
                     case "finish":
@@ -115,6 +123,27 @@ internal sealed class MacClient
                 if (id >= 0 && !_running.ContainsKey(id)) Post("stopped", null, id);
             }
         }
+    }
+
+    void ShareBoard(string room, string address)
+    {
+        _board?.Stop();
+        var board = _board = new BoardServer((type, data) => Post("board", new { room, type, data }), Korean);
+        _ = Task.Run(async () =>
+        {
+            string? failure = null;
+            try
+            {
+                bool internet = address == "internet";
+                var ip = internet ? System.Net.IPAddress.Loopback :
+                    BoardServer.Addresses().FirstOrDefault(a => a.ToString() == address) ??
+                    throw new IOException(Korean ? "선택한 네트워크에 연결되지 않았습니다." : "Network unavailable.");
+                await board.RunAsync(ip, internet);
+                failure = Korean ? "링크 공유가 종료됐습니다." : "Link sharing ended.";
+            }
+            catch (Exception e) { failure = e.Message; }
+            finally { Post("board", new { room, type = "ended", data = failure }); }
+        });
     }
 
     CloudflareAccess? Access()
@@ -192,6 +221,7 @@ internal sealed class MacClient
     async Task Start(int id, bool single)
     {
         if (_running.ContainsKey(id)) return;
+        if (_running.Count == 0) _host.BeginConversation();
         var settings = _settings.Pipelines[id].Clone();
         if (single)
         {

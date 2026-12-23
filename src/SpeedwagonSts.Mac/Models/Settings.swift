@@ -63,6 +63,8 @@ struct Line: Identifiable {
     let name: String
     let folder: String?
     let microphone: Bool
+    var conversation: UUID?
+    var recognized = false
     var finalized = false
     var warning = ""
     var language = ""
