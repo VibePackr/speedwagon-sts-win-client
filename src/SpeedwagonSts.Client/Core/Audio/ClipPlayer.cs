@@ -1,7 +1,9 @@
 using SpeedwagonSts.Client.Resources;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
+#if !MACOS
 using NAudio.CoreAudioApi;
+#endif
 using NAudio.Wave;
 using NAudio.Wave.SampleProviders;
 
@@ -14,7 +16,11 @@ namespace SpeedwagonSts.Client.Core;
 /// </summary>
 public sealed class ClipPlayer : IDisposable
 {
+#if MACOS
+    readonly MacOutput _out;
+#else
     readonly WasapiOut _out;
+#endif
     readonly ClipQueueProvider _provider;
     readonly Channel<(byte[] Bytes, object? Tag)> _decodeQueue = Channel.CreateUnbounded<(byte[], object?)>(new UnboundedChannelOptions { SingleReader = true });
     readonly Task _decodeTask;
@@ -25,6 +31,16 @@ public sealed class ClipPlayer : IDisposable
     /// <summary>A queued clip was dropped (or cut short) to keep playback within <see cref="MaxLagMs"/>.</summary>
     public event Action<object?>? Skipped;
 
+#if MACOS
+    public ClipPlayer(AudioDeviceInfo device, int volumePercent)
+    {
+        DeviceName = device.Name;
+        _provider = new ClipQueueProvider(WaveFormat.CreateIeeeFloatWaveFormat(48000, 1)) { Volume = volumePercent / 100f };
+        _provider.Skipped += tag => Skipped?.Invoke(tag);
+        _out = new MacOutput(device, _provider);
+        _decodeTask = Task.Run(DecodeLoopAsync);
+    }
+#else
     public ClipPlayer(MMDevice device, int volumePercent)
     {
         DeviceName = device.FriendlyName;
@@ -42,6 +58,7 @@ public sealed class ClipPlayer : IDisposable
         _out.Play();
         _decodeTask = Task.Run(DecodeLoopAsync);
     }
+#endif
 
     public int Volume { set => _provider.Volume = Math.Clamp(value, 0, 200) / 100f; }
 
@@ -123,6 +140,22 @@ static class Mp3Decoder
     public static float[] DecodeMono(byte[] mp3, int targetRate)
     {
         using var ms = new MemoryStream(mp3, writable: false);
+#if MACOS
+        if (WavDurationMs(mp3) == 0)
+        {
+            using var file = new NLayer.MpegFile(ms);
+            return Resample(new MpegSamples(file), targetRate);
+        }
+        using var wave = new WaveFileReader(ms);
+        return Resample(wave.ToSampleProvider(), targetRate);
+    }
+
+    sealed class MpegSamples(NLayer.MpegFile file) : ISampleProvider
+    {
+        public WaveFormat WaveFormat { get; } = WaveFormat.CreateIeeeFloatWaveFormat(file.SampleRate, file.Channels);
+        public int Read(float[] buffer, int offset, int count) => file.ReadSamples(buffer, offset, count);
+    }
+#else
         WaveStream reader;
         if (mp3.Length > 12 && mp3[0] == 'R' && mp3[1] == 'I' && mp3[2] == 'F' && mp3[3] == 'F')
         {
@@ -137,19 +170,21 @@ static class Mp3Decoder
                 reader = new StreamMediaFoundationReader(ms); // fallback if the ACM MP3 codec is unavailable
             }
         }
-        using (reader)
-        {
-            ISampleProvider sp = reader.ToSampleProvider();
-            if (sp.WaveFormat.Channels == 2) sp = new StereoToMonoSampleProvider(sp) { LeftVolume = 0.5f, RightVolume = 0.5f };
-            else if (sp.WaveFormat.Channels > 2) throw new NotSupportedException(Strings.MultichannelMp3);
-            if (sp.WaveFormat.SampleRate != targetRate) sp = new WdlResamplingSampleProvider(sp, targetRate);
+        using (reader) return Resample(reader.ToSampleProvider(), targetRate);
+    }
+#endif
 
-            var result = new List<float>(targetRate * 4);
-            var buf = new float[targetRate / 4];
-            int n;
-            while ((n = sp.Read(buf, 0, buf.Length)) > 0) result.AddRange(buf.AsSpan(0, n));
-            return TrimSilence(result, targetRate);
-        }
+    static float[] Resample(ISampleProvider sp, int targetRate)
+    {
+        if (sp.WaveFormat.Channels == 2) sp = new StereoToMonoSampleProvider(sp) { LeftVolume = 0.5f, RightVolume = 0.5f };
+        else if (sp.WaveFormat.Channels > 2) throw new NotSupportedException(Strings.MultichannelMp3);
+        if (sp.WaveFormat.SampleRate != targetRate) sp = new WdlResamplingSampleProvider(sp, targetRate);
+
+        var result = new List<float>(targetRate * 4);
+        var buf = new float[targetRate / 4];
+        int n;
+        while ((n = sp.Read(buf, 0, buf.Length)) > 0) result.AddRange(buf.AsSpan(0, n));
+        return TrimSilence(result, targetRate);
     }
 
     /// <summary>

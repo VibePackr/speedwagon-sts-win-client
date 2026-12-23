@@ -9,3 +9,9 @@ publish/
 .vs/
 .vscode/
 .idea/
+
+# macOS
+.DS_Store
+.build/
+dist/
+.local/

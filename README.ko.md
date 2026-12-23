@@ -1,5 +1,7 @@
 # Speedwagon STS Client (Windows)
 
+> **macOS (Apple Silicon)** · [맥용 빌드 및 사용법](docs/macOS.md) · `./script/build_and_run.sh`
+
 [English](README.md) | **한국어**
 
 [![build](https://github.com/gnh1201/speedwagon-sts-win-client/actions/workflows/build.yml/badge.svg)](https://github.com/gnh1201/speedwagon-sts-win-client/actions/workflows/build.yml)

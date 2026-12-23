@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
+    <AssemblyName>SpeedwagonSTS</AssemblyName>
+    <RootNamespace>SpeedwagonSts.Client</RootNamespace>
+    <DefineConstants>$(DefineConstants);MACOS</DefineConstants>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <NeutralLanguage>en</NeutralLanguage>
+    <SatelliteResourceLanguages>ko</SatelliteResourceLanguages>
+    <Version>0.2.0</Version>
+    <PackageLicenseExpression>GPL-3.0-or-later</PackageLicenseExpression>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../SpeedwagonSts.Client/Core/**/*.cs"
+             Exclude="../SpeedwagonSts.Client/Core/Audio/AudioDeviceCatalog.cs;../SpeedwagonSts.Client/Core/Audio/CaptureSources.cs" />
+    <EmbeddedResource Include="../SpeedwagonSts.Client/Resources/*.resx" Link="Resources/%(Filename)%(Extension)" />
+    <EmbeddedResource Update="../SpeedwagonSts.Client/Resources/Strings.resx">
+      <StronglyTypedFileName>$(IntermediateOutputPath)Strings.Designer.cs</StronglyTypedFileName>
+      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
+      <StronglyTypedNamespace>SpeedwagonSts.Client.Resources</StronglyTypedNamespace>
+      <StronglyTypedClassName>Strings</StronglyTypedClassName>
+    </EmbeddedResource>
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.20.1" ExcludeAssets="build;buildTransitive" />
+    <PackageReference Include="NaCl.Net" Version="0.1.13" />
+    <PackageReference Include="NAudio.Core" Version="2.2.1" />
+    <PackageReference Include="NLayer" Version="1.16.0" />
+  </ItemGroup>
+</Project>

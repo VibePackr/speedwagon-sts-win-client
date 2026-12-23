@@ -1,0 +1,54 @@
+using System.Diagnostics;
+using System.Formats.Tar;
+using System.IO.Compression;
+using System.Security.Cryptography;
+
+namespace SpeedwagonSts.Client.Core.Local;
+
+internal static class MacEngines
+{
+    public static void Extract(string archive, string executable, string digest)
+    {
+        using var file = File.OpenRead(archive);
+        if (!Convert.ToHexString(SHA256.HashData(file)).Equals(digest, StringComparison.OrdinalIgnoreCase))
+            throw new InvalidDataException($"SHA-256 mismatch · {Path.GetFileName(archive)}");
+        file.Position = 0;
+        using var gzip = new GZipStream(file, CompressionMode.Decompress);
+        var target = Path.GetDirectoryName(executable)!;
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var stage = Directory.CreateDirectory(target + "." + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // Keep dylib symlinks and executable permissions. Only verified release archives reach here.
+            TarFile.ExtractToDirectory(gzip, stage.FullName, false);
+            var root = stage.GetDirectories().Single();
+            if (!File.Exists(Path.Combine(root.FullName, Path.GetFileName(executable))))
+                throw new InvalidDataException(Path.GetFileName(executable));
+            Directory.Move(root.FullName, target);
+        }
+        finally { stage.Delete(true); }
+    }
+
+    // A private stdin pipe closes even on an app crash. The supervisor reaps only its own child.
+    public static void Supervise(ProcessStartInfo info)
+    {
+        info.Arguments = $"--supervise \"{info.FileName}\" {info.Arguments}";
+        info.FileName = Environment.ProcessPath!;
+        info.RedirectStandardInput = true;
+    }
+
+    public static async Task<int> RunChild(string[] args)
+    {
+        if (args[1] != LocalEngineCatalog.CrispAsrExe && args[1] != LocalEngineCatalog.LlamaServerExe)
+            throw new ArgumentException("Unexpected engine path.");
+        var info = new ProcessStartInfo(args[1]) { RedirectStandardInput = true };
+        foreach (var arg in args.Skip(2)) info.ArgumentList.Add(arg);
+        using var child = Process.Start(info)!;
+        child.StandardInput.Close();
+        var exited = child.WaitForExitAsync();
+        var closed = Task.Run(() => Console.OpenStandardInput().ReadByte());
+        if (await Task.WhenAny(exited, closed) == closed && !child.HasExited) child.Kill();
+        await exited;
+        return child.ExitCode;
+    }
+}

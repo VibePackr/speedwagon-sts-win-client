@@ -18,10 +18,13 @@ public sealed record SttResult(string Text, string Language, int LatencyMs, doub
 /// </summary>
 public sealed class LocalEngineHost : IAsyncDisposable
 {
-    static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
+    static readonly HttpClient Http = new(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
+        { Timeout = TimeSpan.FromSeconds(60) };
 
     readonly SemaphoreSlim _startLock = new(1, 1);
+#if !MACOS
     readonly JobObject _job = new();
+#endif
     /// <summary>One whisper-server per model in use (e.g. turbo for Korean, small for English).</summary>
     readonly Dictionary<string, WhisperProc> _whispers = new();
     Process? _llama;
@@ -33,6 +36,16 @@ public sealed class LocalEngineHost : IAsyncDisposable
     {
         int port = FreePort();
         var model = LocalEngineCatalog.SttModelPath(stt.Id);
+#if MACOS
+        if (!stt.IsLlama)
+        {
+            string backend = stt.IsCohere ? "cohere_v2" : $"whisper -ac {ctx} -bo 1 -bs 1";
+            RaiseLog($"CrispASR · {stt.File} · {(gpu ? "Metal" : "CPU")}");
+            var crisp = StartProcess(LocalEngineCatalog.CrispAsrExe,
+                $"--server --backend {backend} -m \"{model}\" -t {threads} {(gpu ? "" : "--no-gpu")} --host 127.0.0.1 --port {port}", "crispasr");
+            return new WhisperProc { Process = crisp, Port = port, Ctx = ctx, Gpu = gpu, Model = stt };
+        }
+#else
         if (stt.IsCohere)
         {
             // Cohere Transcribe 2 handles up to 35 s per pass, so there is no audio context to size.
@@ -42,6 +55,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
                 gpu ? "crispasr-vulkan" : "crispasr");
             return new WhisperProc { Process = crisp, Port = port, Ctx = int.MaxValue, Gpu = gpu, Model = stt };
         }
+#endif
         if (stt.IsLlama)
         {
             // Cohere Nano: llama-server's audio transcription endpoint, model + audio encoder (mmproj), CPU.
@@ -51,11 +65,15 @@ public sealed class LocalEngineHost : IAsyncDisposable
                 $"--host 127.0.0.1 --port {port}", "stt-llama");
             return new WhisperProc { Process = llama, Port = port, Ctx = int.MaxValue, Gpu = false, Model = stt };
         }
+#if MACOS
+        throw new NotSupportedException(stt.Engine);
+#else
         RaiseLog(string.Format(Strings.LogSttStartWhisper, stt.File, ctx, (gpu ? "GPU Vulkan" : "CPU")));
         var proc = StartProcess(gpu ? LocalEngineCatalog.WhisperVulkanExe : LocalEngineCatalog.WhisperServerExe,
             $"-m \"{model}\" -t {threads} -ac {ctx} -nt -bo 1 -bs 1 -nf " +
             $"--host 127.0.0.1 --port {port}", gpu ? "whisper-vulkan" : "whisper");
         return new WhisperProc { Process = proc, Port = port, Ctx = ctx, Gpu = gpu, Model = stt };
+#endif
     }
 
     /// <summary>False for models that ignore an initial prompt (Cohere): no point sending the Korean hint.</summary>
@@ -70,7 +88,11 @@ public sealed class LocalEngineHost : IAsyncDisposable
         public required int Port, Ctx;
         public required SttModelInfo Model;
         public bool Gpu;
+#if MACOS
+        public string ReadyUrl => $"http://127.0.0.1:{Port}/health";
+#else
         public string ReadyUrl => $"http://127.0.0.1:{Port}/" + (Model.Engine == "whisper" ? "" : "health");
+#endif
         public string InferencePath => Model.IsLlama ? "v1/audio/transcriptions" : "inference";
         public readonly SemaphoreSlim Lock = new(1, 1); // one request at a time; FIFO across sessions
     }
@@ -220,7 +242,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
             var text = CollapseRepeats(raw);
             // EN↔KO only: in auto mode the script tells us the language (Hangul → ko, anything else → en).
             // Cohere models write Korean speech in Hangul even when asked for English: then it is Korean.
-            var code = language == "ko" ? "ko" : IsMostlyHangul(text) ? "ko" : "en";
+            var code = TranscriptLanguage(text, language);
             return new SttResult(text, code, (int)sw.ElapsedMilliseconds, 0, modelId, w.Gpu ? "gpu" : "cpu", raw);
         }
         finally { w.Lock.Release(); }
@@ -314,6 +336,14 @@ public sealed class LocalEngineHost : IAsyncDisposable
         return string.Join(" ", kept).Trim();
     }
 
+    internal static string TranscriptLanguage(string text, string requested)
+    {
+        if (requested != "ko") return IsMostlyHangul(text) ? "ko" : "en";
+        // Cohere can return English even with a Korean hint. Keep mixed Korean / English terms.
+        if (text.Any(c => c is >= '\uAC00' and <= '\uD7A3' or >= '\u1100' and <= '\u11FF' or >= '\u3130' and <= '\u318F')) return "ko";
+        return text.Any(char.IsAsciiLetter) ? "en" : "ko";
+    }
+
     static bool IsMostlyHangul(string text)
     {
         int hangul = 0, latin = 0;
@@ -343,8 +373,13 @@ public sealed class LocalEngineHost : IAsyncDisposable
             WorkingDirectory = Path.GetDirectoryName(exe)!,
             StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
         };
+#if MACOS
+        MacEngines.Supervise(psi);
+#endif
         var p = Process.Start(psi) ?? throw new InvalidOperationException(string.Format(Strings.ProcessStartFailed, exe));
+#if !MACOS
         _job.Add(p);
+#endif
         var q = new Queue<string>();
         lock (_logs) _logs[p.Id] = q;
         void OnLine(object? _, DataReceivedEventArgs e)
@@ -403,10 +438,13 @@ public sealed class LocalEngineHost : IAsyncDisposable
         Kill(ref _llama);
         _tts?.Dispose();
         _tts = null;
+#if !MACOS
         _job.Dispose();
+#endif
         return ValueTask.CompletedTask;
     }
 
+#if !MACOS
     /// <summary>Kill-on-close job: if this app crashes, Windows terminates the engine processes too.</summary>
     sealed class JobObject : IDisposable
     {
@@ -455,4 +493,5 @@ public sealed class LocalEngineHost : IAsyncDisposable
             public UIntPtr ProcessMemoryLimit, JobMemoryLimit, PeakProcessMemoryUsed, PeakJobMemoryUsed;
         }
     }
+#endif
 }

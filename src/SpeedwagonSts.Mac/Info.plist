@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+    <key>CFBundleName</key><string>Speedwagon STS</string>
+    <key>CFBundleDisplayName</key><string>Speedwagon STS</string>
+    <key>CFBundleIdentifier</key><string>io.github.vibepackr.speedwagon-sts</string>
+    <key>CFBundleExecutable</key><string>SpeedwagonSTS</string>
+    <key>CFBundleIconFile</key><string>AppIcon.icns</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleShortVersionString</key><string>0.2.0</string>
+    <key>LSMinimumSystemVersion</key><string>14.0</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleLocalizations</key><array><string>en</string><string>ko</string></array>
+    <key>NSMicrophoneUsageDescription</key><string>선택한 마이크의 음성을 통역합니다. Speedwagon STS uses the selected microphone for interpretation.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>선택한 앱 또는 시스템 소리를 통역합니다. Only audio is used for interpretation.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>회의 소리를 통역합니다. Speedwagon STS interprets meeting audio.</string>
+</dict></plist>

@@ -59,6 +59,9 @@ public sealed class PipelineSettings
     public int MaxChunkMs { get; set; } = 3800;
     /// <summary>Send silence while this pipeline is playing TTS (prevents feedback loops).</summary>
     public bool HalfDuplex { get; set; }
+#if MACOS
+    public bool PreventSpeakerEcho { get; set; } = true;
+#endif
     /// <summary>Max seconds of interpreted speech allowed to wait for playback; older clauses are skipped beyond it (0 = off).</summary>
     public int MaxPlaybackLagSec { get; set; } = 8;
     /// <summary>Forced to Always by the pipeline when the output goes to the other party (virtual cable).</summary>

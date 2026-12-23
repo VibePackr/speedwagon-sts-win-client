@@ -108,6 +108,7 @@ public sealed class CloudflareAccess
         _ => string.Format(Strings.AccessAuthFailedToken, what),
     };
 
+#if !MACOS
     /// <summary>Generic credentials in Windows Credential Manager (CRED_TYPE_GENERIC, per user, local machine only).</summary>
     static class CredentialStore
     {
@@ -182,4 +183,5 @@ public sealed class CloudflareAccess
         [DllImport("advapi32.dll")]
         static extern void CredFree(IntPtr buffer);
     }
+#endif
 }
