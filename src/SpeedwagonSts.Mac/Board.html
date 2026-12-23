@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Speedwagon Board</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eef4f5;color:#113438;font:14px -apple-system,BlinkMacSystemFont,system-ui,sans-serif;display:flex;flex-direction:column;min-height:100vh;height:100dvh;min-height:100dvh}
+header,footer,nav,.row,#people,.person,.turn{display:flex;align-items:center;gap:10px}
+header,footer{padding:12px 2.5vw;flex-wrap:wrap}header{background:white;border-bottom:1px solid #d1dfe3}
+strong{font-size:17px;letter-spacing:-.5px}b{color:#008675}#state{margin-left:auto;font-weight:600;color:#08695e;font-size:13px}
+[hidden]{display:none!important}
+main{flex:1;min-height:0;display:flex;gap:14px;padding:0 2vw}
+#stage{flex:1;min-width:0;min-height:0;display:grid;place-items:center;container-type:size}
+section{width:min(100cqw,177cqh);aspect-ratio:16/9;position:relative;background:white;box-shadow:0 6px 26px #13393d16;border-radius:6px;overflow:hidden}
+section canvas{position:absolute;width:100%;height:100%;inset:0}#ink{touch-action:none;cursor:crosshair}
+footer{color:#52686a;justify-content:center;font-size:12px}
+button,input,select{font:inherit;min-width:0;color:#174649;min-height:34px;border-radius:9px;border:1px solid #bccfd1;background:white;padding:6px 10px;accent-color:#008675}
+button,select{cursor:pointer}button:hover:enabled{border-color:#008675}button:disabled{opacity:.58;cursor:default}
+button.primary,#listen[aria-pressed=true]{background:#007c6c;color:white;border-color:#006c60;font-weight:600}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #64c8bd;outline-offset:2px}
+nav button{width:23px;min-height:23px;border-radius:50%;border:none}nav [aria-pressed=true]{outline:2px solid #009882;outline-offset:3px}
+nav input{width:76px;padding:0}#people{padding:10px 2.5vw;overflow:auto;flex:none}
+.person{gap:7px;flex:none;background:#fff;border:1px solid #d6e1e4;padding:4px 12px 4px 5px;border-radius:30px;font-size:13px;font-weight:500}
+.person span{max-width:125px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.avatar{background:#d8f4ed;color:#006a5c;display:grid;place-items:center;width:32px;height:32px;border-radius:50%;font-size:14px;font-weight:bold;flex:none}
+.speaking{border-color:#008675;box-shadow:0 0 0 2px #72d0bf;background:#e7fcf7}
+aside,dialog{background:white;border:1px solid #d6e1e4;border-radius:17px;box-shadow:0 6px 25px #1636390c;padding:15px;color:inherit}
+aside{width:clamp(298px,30vw,384px);display:flex;flex-direction:column;gap:10px;overflow:auto}
+h2{margin:0;font-size:15px}.row>*:first-child{flex:1}.row{gap:7px}
+#feed{flex:1;overflow:auto;min-height:80px;display:flex;flex-direction:column;gap:10px}
+#feed article{padding:10px 12px;overflow-wrap:anywhere;line-height:1.5;background:#f0f5f7;border-radius:12px}
+#feed .mine{background:#e6f7f2}
+#feed .quantity{font-variant-numeric:tabular-nums;font-weight:600;color:#076e62;margin-top:4px}
+.turn{margin-bottom:5px;color:#076e62;font-size:12px;font-weight:600;gap:6px}
+.turn .avatar{width:21px;height:21px;font-size:11px}
+small,#feedback{display:block;font-size:12px;color:#52686a;line-height:1.45;overflow-wrap:anywhere}
+#replies{display:grid;gap:9px;border-top:1px solid #dae6e6;padding-top:12px}
+#text{flex:1}#talk{touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;font-weight:600;min-height:40px;color:#006c60;background:#e1f7f1;border-color:#a0d6ce}
+#talk.live{background:#b74232;color:white;border-color:#9e3628}#feedback{max-height:58px;overflow:auto}
+dialog{width:min(350px,94vw);padding:20px}dialog::backdrop{background:#173e4a48}
+dialog form{display:grid;gap:14px}dialog .avatar{width:64px;height:64px;font-size:24px}
+#photo{max-width:100%;font-size:12px}#profileNote{margin:0}
+@media(max-width:760px){
+  header{gap:8px}header strong{font-size:15px}nav{order:4;width:100%}
+  main{flex-direction:column;gap:10px;padding:0 12px}
+  #people{padding:8px 12px}.person{font-size:12px}
+  aside{width:100%;padding:11px;gap:7px;flex:1.35;min-height:255px}
+  #stage{min-height:130px}#feed{min-height:50px}
+  body:has(aside:not([hidden])){min-height:max(670px,100dvh)}
+  footer{padding:9px 12px}input:not([type=range]),select{font-size:16px}
+}
+@media(max-height:530px) and (min-width:761px){body{min-height:530px}}
+</style>
+<script src="/Board.js" defer></script>
+<script src="/Talk.js" defer></script>
+<script src="/Room.js" defer></script>
+</head>
+<body>
+<header><strong><b>◉</b> Speedwagon Board</strong><nav hidden></nav><span id="state" role="status"></span><button id="profile" hidden></button></header>
+<div id="people" hidden></div>
+<main>
+  <div id="stage"><section><canvas id="board" width="1280" height="720"></canvas><canvas id="ink" width="1280" height="720" hidden></canvas></section></div>
+  <aside hidden>
+    <h2 id="title"></h2>
+    <div class="row"><select id="language"></select><button id="listen" aria-pressed="false"></button></div>
+    <small id="hint"></small>
+    <div id="feed" role="log" aria-live="polite"></div>
+    <div id="replies" hidden>
+      <div class="row"><label for="source" id="sourceLabel"></label><select id="source"></select></div>
+      <form id="compose" class="row"><input id="text" type="text" maxlength="500" dir="auto" required autocomplete="off"><button id="send" class="primary"></button></form>
+      <button id="talk" type="button"></button>
+      <small id="privacy"></small>
+      <div id="feedback" role="status" hidden></div>
+    </div>
+  </aside>
+</main>
+<footer><span id="notice"></span><button id="retry" hidden></button></footer>
+<dialog>
+  <form id="editProfile">
+    <h2 id="profileTitle"></h2>
+    <div class="row"><div id="preview"></div><button type="button" id="remove"></button></div>
+    <input type="file" id="photo" accept="image/jpeg,image/png,image/webp">
+    <input type="text" maxlength="40" id="name" autocomplete="off" dir="auto">
+    <small id="profileNote"></small>
+    <div class="row"><button type="button" id="cancel"></button><button id="apply" class="primary"></button></div>
+  </form>
+</dialog>
+</body>
+</html>
