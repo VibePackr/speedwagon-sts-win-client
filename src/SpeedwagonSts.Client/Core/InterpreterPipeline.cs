@@ -1,6 +1,8 @@
 using SpeedwagonSts.Client.Resources;
 using System.Text.Json.Nodes;
+#if !MACOS
 using NAudio.CoreAudioApi;
+#endif
 
 namespace SpeedwagonSts.Client.Core;
 
@@ -18,6 +20,9 @@ public sealed class InterpreterPipeline : IAsyncDisposable
     ClipPlayer? _output, _monitor;
     System.Threading.Timer? _gapTimer;
     bool _toOtherParty;
+#if MACOS
+    bool _microphone;
+#endif
     /// <summary>Set before <see cref="StartAsync"/> to record this run; disposed with the pipeline.</summary>
     public DiagnosticsRecorder? Diagnostics { get; set; }
 
@@ -30,6 +35,9 @@ public sealed class InterpreterPipeline : IAsyncDisposable
     public event Action<ConnectionState>? StateChanged;
     public event Action<JsonObject>? ServerEvent;
     public event Action<string>? Log;
+#if MACOS
+    public event Action<Exception>? CaptureFailed;
+#endif
     /// <summary>Input RMS (0..1) of each frame actually sent; 0 while half-duplex muted.</summary>
     public event Action<float, bool>? Level;
 
@@ -64,6 +72,9 @@ public sealed class InterpreterPipeline : IAsyncDisposable
             _framer.FrameReady += OnFrame;
             _source.DataAvailable += (buf, n) => _framer.Write(buf, 0, n);
             _source.Stopped += ex => { if (ex != null) RaiseLog(string.Format(Strings.LogInputStopped, ex.Message)); };
+#if MACOS
+            _source.Stopped += ex => { if (ex != null) CaptureFailed?.Invoke(ex); };
+#endif
 
             _session = _sessionFactory(() => _settings);
             _session.Log += RaiseLog;
@@ -86,6 +97,10 @@ public sealed class InterpreterPipeline : IAsyncDisposable
 
     void OpenPlayers()
     {
+#if MACOS
+        _microphone = _settings.InputKind == InputKind.CaptureDevice &&
+            !AudioDeviceCatalog.IsVirtualCable(AudioDeviceCatalog.Open(_settings.InputDeviceId, DataFlow.Capture).Name);
+#endif
         if (_settings.OutputDeviceId != "")
         {
             _output = new ClipPlayer(AudioDeviceCatalog.Open(_settings.OutputDeviceId, DataFlow.Render), _settings.OutputVolume);
@@ -111,6 +126,9 @@ public sealed class InterpreterPipeline : IAsyncDisposable
     void OnFrame(byte[] pcm, float rms)
     {
         bool muted = _settings.HalfDuplex && IsSpeaking;
+#if MACOS
+        muted |= SpeakerGuard.Mute(_settings, _microphone);
+#endif
         if (muted)
         {
             // Keep the server's audio timeline moving with silence so its VAD still flushes.

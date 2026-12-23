@@ -149,6 +149,19 @@ public sealed class LocalSession : IStsSession
             hinted = false;
         }
         string text = CleanTranscript(stt, item.Chunk);
+#if MACOS
+        // A fixed Korean mic must not surface or re-synthesize English speaker leakage.
+        if (requested == "ko" && stt.Language == "en" && cfg.InputKind == InputKind.CaptureDevice)
+        {
+            var ignored = Ev("transcript");
+            ignored["text"] = "";
+            ignored["language"] = "en";
+            ignored["filtered_text"] = stt.RawText;
+            ignored["reason"] = "target_language";
+            Emit(ignored);
+            return false;
+        }
+#endif
         var fixes = new List<KoreanTermFixer.Fix>();
         if (stt.Language == "ko" && text.Length > 0)
             text = KoreanTermFixer.Apply(text, KoreanTermFixer.Terms(_host.Settings.SttHintKo), fixes);
