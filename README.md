@@ -29,7 +29,7 @@ open "dist/Speedwagon STS.app"
 ```
 
 1. **엔진 설정**에서 **로컬**을 고르고 **다운로드**를 누릅니다. 기본 엔진과 모델은 약 3.7GB이며 설치 후 오프라인으로 통역할 수 있습니다.
-2. **한 문장 통역**을 누르고 듣는 중에 한국어로 짧게 말해 보세요. 잠시 쉬면 원문과 번역이 표시됩니다.
+2. 창 위의 요정이나 **한 문장 통역**을 누르고 듣는 중에 한국어로 짧게 말해 보세요. 잠시 쉬면 원문과 번역이 표시됩니다.
 3. 영어 영상을 볼 때는 **상대방 → 나**만 시작합니다. 양쪽 대화를 통역하려면 장치를 확인한 뒤 **모두 시작**을 누릅니다.
 
 영어 화면에서 한국어로 바꾸려면 왼쪽 위 세 줄 메뉴에서 **Display language (restart) → 한국어**를 선택하고 앱을 다시 여세요.
@@ -41,7 +41,7 @@ open "dist/Speedwagon STS.app"
 
 This branch contains the Korean ↔ English interpreter for Apple Silicon Macs running macOS 14 or later. Install Xcode and the .NET 10 SDK, then run the commands above. The app uses a local development signature.
 
-Choose **On device → Download** in engine settings. Use **One phrase** to try microphone input. For video captions, select your browser under **Input → Audio → One app**, choose **English → Korean** and **Captions only**, then start just that direction. For a two-way meeting, check both sets of devices before choosing **Start all**.
+Choose **On device → Download** in engine settings. Click the fairy or **One phrase** to try microphone input. Turn off **Animate fairy** in settings for a still image. For video captions, select your browser under **Input → Audio → One app**, choose **English → Korean** and **Captions only**, then start just that direction. For a two-way meeting, check both sets of devices before choosing **Start all**.
 
 The globe adds subtitles for this Mac. Use **Convert** (⇧⌘U) for currency and units. A **Board** link (⇧⌘B) shares the canvas. Turn on captions and replies separately. With local models installed, guests can type or hold the microphone button for up to 12 seconds on HTTPS. Choose a local browser voice to hear new captions. Anyone with either link can see shared material. End sharing when done.
 

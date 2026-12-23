@@ -21,7 +21,7 @@ if [[ "$mode" == --test || "$mode" == --test-report || "$mode" == --test-dialogu
     if [[ "$mode" == --test-report ]]; then exit 0; fi
     swiftc -target arm64-apple-macos14.0 "$mac"/Models/*.swift "$mac"/Stores/*.swift \
         "$mac"/Services/{BoardCapture,Devices,CaptionCheck,CaptionConversion,SpokenNumbers,ExchangeRates,ReportDocument,ReportEvidence,ReportWriter,Transcript}.swift \
-        "$mac"/Views/{BoardView,ConsoleSurface,LinkControl,Participants}.swift tests/Meeting/*.swift -o .build/MeetingTests
+        "$mac"/Views/{BoardView,ConsoleSurface,FairyMotion,LinkControl,Participants}.swift tests/Meeting/*.swift -o .build/MeetingTests
     .build/MeetingTests
     if command -v node >/dev/null 2>&1; then
         node tests/Meeting/RoomChecks.cjs
@@ -46,7 +46,10 @@ swiftc -target arm64-apple-macos14.0 -whole-module-optimization -emit-library -m
     "$mac"/*/*.swift -o "$bin/libSpeedwagonMac.dylib"
 cp "$mac/Info.plist" "$bundle/Contents/"
 cp LICENSE "$res/"
-if [[ -f .local/Fairy.png ]]; then cp .local/Fairy.png "$res/Fairy.png"; fi
+cp "$mac/Resources/Fairy.png" "$res/Fairy.png"
+if [[ -f .local/Fairy.png ]] && ! cmp -s .local/Fairy.png "$res/Fairy.png"; then
+    cp .local/Fairy.png "$res/CustomFairy.png"
+fi
 sips -s format icns src/SpeedwagonSts.Client/app.ico --out "$res/AppIcon.icns" >/dev/null
 for library in "$bin"/*.dylib; do codesign --force --sign - "$library"; done
 codesign --force --sign - "$bundle"

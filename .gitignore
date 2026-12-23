@@ -16,5 +16,5 @@ publish/
 dist/
 .local/
 
-# Machine-local Codex run configurations
-.codex/environments/
+# Local development settings
+.codex/

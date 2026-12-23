@@ -79,8 +79,12 @@ struct ContentView: View {
     }
 
     private func fairyButton(size: CGFloat) -> some View {
-        Button { model.fairyAction() } label: { Fairy(live: active, size: size) }
-            .buttonStyle(.plain).help(model.fairyLabel).accessibilityLabel(model.fairyLabel)
+        Button { model.fairyAction() } label: {
+            Fairy(live: active, size: size, face: model.fairyReaction.face)
+                // The feet rest on the rim. Leave all header controls clickable.
+                .contentShape(Path(CGRect(x: 0, y: 0, width: size, height: mini ? size : headroom)))
+        }
+            .buttonStyle(FairyButtonStyle()).help(model.fairyLabel).accessibilityLabel(model.fairyLabel)
             .disabled(model.singleID == nil && (model.locked || model.needsModels))
     }
 
@@ -90,12 +94,12 @@ struct ContentView: View {
             if !mini {
                 SettingsLink { Image(systemName: "line.3.horizontal").fontWeight(.bold) }
                     .buttonStyle(KeyStyle()).help(t("엔진 설정", "Engine settings"))
-                Text("Speedwagon STS").font(.system(size: 17, weight: .bold)).tracking(-0.5)
+                Text("Speedwagon STS").font(.system(size: 17, weight: .bold)).tracking(-0.5).fixedSize()
             } else {
                 SignalLamp(color: active ? .green : Finish.seam)
                 Text(active ? t("통역 중", "Live") : t("대기", "Idle")).font(.caption.bold())
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: headroom > 0 ? 34 : 0)
             if !mini {
                 Button { openWindow(id: "board") } label: {
                     ViewThatFits(in: .horizontal) {
@@ -103,17 +107,18 @@ struct ContentView: View {
                         Image(systemName: "rectangle.on.rectangle")
                     }
                 }.buttonStyle(KeyStyle(active: model.links.grant != nil)).keyboardShortcut("b", modifiers: [.command, .shift])
+                    .accessibilityLabel(t("공유 보드", "Board"))
                     .help(t("화면 공유와 화이트보드", "Screen sharing and whiteboard"))
             }
             Button { mini.toggle() } label: {
                 if mini { Image(systemName: "arrow.up.left.and.arrow.down.right") }
-                else { Label(t("미니", "Mini"), systemImage: "waveform.circle") }
+                else { Label(t("미니", "Mini"), systemImage: "waveform.circle").fixedSize() }
             }
             .buttonStyle(KeyStyle()).keyboardShortcut("m", modifiers: [.command, .shift])
             .help(mini ? t("전체 창으로 복원", "Restore window") : t("요정 미니 모드", "Fairy mini mode"))
             Button { model.toggleAll() } label: {
                 Label(active ? t("모두 중지", "Stop all") : t("모두 시작", "Start all"),
-                      systemImage: active ? "stop.fill" : "play.fill")
+                      systemImage: active ? "stop.fill" : "play.fill").fixedSize()
             }
             .buttonStyle(KeyStyle(active: true, stop: active)).keyboardShortcut(.return, modifiers: .command)
             .disabled(!active && (model.needsModels || !model.jobs.isEmpty))
@@ -139,7 +144,7 @@ struct ContentView: View {
     private var controls: some View {
         HStack(spacing: 8) {
             Menu {
-                Button(t("전체 대화", "Conversation")) { model.selection = -1 }
+                Button(t("전체 대화", "All lines")) { model.selection = -1 }
                 Divider()
                 ForEach(model.settings.pipelines.indices, id: \.self) { id in
                     Button(model.settings.pipelines[id].name) { model.selection = id }
@@ -150,7 +155,7 @@ struct ContentView: View {
             } label: {
                 HStack(spacing: 7) {
                     Image(systemName: "text.bubble.fill").foregroundStyle(Finish.teal)
-                    Text(model.selected < 0 ? t("전체 대화", "Conversation") : model.settings.pipelines[model.selected].name)
+                    Text(model.selected < 0 ? t("전체 대화", "All lines") : model.settings.pipelines[model.selected].name)
                         .lineLimit(1).fontWeight(.semibold)
                     Image(systemName: "chevron.down").font(.caption.bold())
                 }

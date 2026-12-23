@@ -23,13 +23,16 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
     var progressLabel = ""
     var account = ""
     var health = ""
-    var lastError: String?
+    var lastError: String? {
+        didSet { if lastError != nil { fairyReaction.show(.teary) } }
+    }
     var inputs = [Device]()
     var outputs = [Device]()
     var apps = [String: String]()
     var selection: Int? = -1
     var follow = true
     let converter = Converter()
+    let fairyReaction = FairyReaction()
     let links: BoardLinks
     private let callback: SendCommand
 
@@ -97,6 +100,7 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
         guard !locked && !needsModels else { return }
         selection = -1
         singleID = id
+        fairyReaction.show(.focused)
         sessions[id] = Session()
         send("single", id)
     }
@@ -110,6 +114,7 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
 
     func start(_ id: Int) {
         guard sessions[id] == nil else { return }
+        fairyReaction.show(.focused)
         if conversation == nil { conversation = ConversationSpan() }
         sessions[id] = Session()
         send("start", id)
@@ -234,6 +239,7 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
             // Never modify source text, translation, CSV, TTS or report input.
             line.quantities = line.recognized ? CaptionConversion.read(text) : []
             if line.recognized {
+                fairyReaction.show(.focused)
                 line.captionGrant = links.grant
                 line.targets = extraLanguages(excluding: line.language)
             }
@@ -247,12 +253,16 @@ public typealias SendCommand = @convention(c) (UnsafePointer<CChar>) -> Void
             line.finalized = true
             line.warning = numberWarning(line)
             line.language = from + " → " + to
-            if line.recognized && !text.isEmpty { shareCaption(line, from: from, to: to) }
+            if line.recognized && !text.isEmpty {
+                fairyReaction.show(.hearts)
+                shareCaption(line, from: from, to: to)
+            }
         case "same_language":
             line.targets.removeAll()
             line.status = t("같은 언어 · 통역 생략", "Same language")
         case "playback_skipped": line.skipped = true
         case "error":
+            fairyReaction.show(.teary)
             if !line.finalized { line.targets.removeAll() }
             line.status = fields["message"] as? String ?? ""
         case "chunk_done":

@@ -8,7 +8,8 @@ enum Finish {
     static let teal = Color(red: 0, green: 0.42, blue: 0.38)
     static let mint = Color(red: 0.05, green: 0.72, blue: 0.60)
     static let wash = Color(red: 0.88, green: 0.975, blue: 0.95)
-    static let fairy = Bundle.main.url(forResource: "Fairy", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+    static let customFairy = Bundle.main.url(forResource: "CustomFairy", withExtension: "png").flatMap(NSImage.init(contentsOf:))
+    static let fairy = customFairy ?? Bundle.main.url(forResource: "Fairy", withExtension: "png").flatMap(NSImage.init(contentsOf:))
 }
 
 struct CaseSurface: View {
@@ -97,17 +98,33 @@ struct SpeakerGrille: View {
     }
 }
 
+// In continuous mode this is a status indicator, even while the
+// one-phrase action is unavailable. Keep the current face legible.
+struct FairyButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.offset(y: configuration.isPressed ? 1 : 0)
+    }
+}
+
 struct Fairy: View {
     var live: Bool
     var size: CGFloat
+    var face: FairyFace = .idle
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @AppStorage("fairyMotionEnabled") private var enabled = true
+
     var body: some View {
         Group {
-            if let image = Finish.fairy {
+            if let artwork = FairyArtwork.bundled {
+                FairySprite(artwork: artwork, face: enabled ? face : .idle, enabled: enabled && !reduceMotion)
+                    .allowsHitTesting(false)
+            } else if let image = Finish.fairy {
                 Image(nsImage: image).resizable().interpolation(.high).scaledToFit()
             } else {
                 Image(systemName: "waveform.circle.fill").resizable().scaledToFit().foregroundStyle(Finish.teal)
             }
         }.frame(width: size, height: size)
-            .shadow(color: live ? Finish.mint.opacity(0.7) : Finish.ink.opacity(0.22), radius: live ? 7 : 3, y: 4)
+            .contentShape(Rectangle())
+            .shadow(color: live ? Finish.mint.opacity(0.46) : Finish.ink.opacity(0.22), radius: live ? 4 : 3, y: 3)
     }
 }

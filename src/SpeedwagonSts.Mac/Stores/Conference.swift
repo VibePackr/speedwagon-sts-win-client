@@ -74,6 +74,7 @@ extension Client {
         line.guestTarget = to
         line.captionGrant = grant
         line.recognized = true
+        fairyReaction.show(.focused)
         line.source = source
         line.language = from + " → " + to
         line.status = data["voice"] as? Bool == true ? t("참가자 음성", "Voice reply") : t("참가자 글", "Text reply")
@@ -93,6 +94,7 @@ extension Client {
               let code = data["code"] as? String, let text = data["text"] as? String else { return }
         var line = history[index]
         if code == line.guestTarget && !line.finalized {
+            fairyReaction.show(text.isEmpty ? .teary : .hearts)
             line.text = text
             line.finalized = true
             if text.isEmpty { line.status += t(" · 번역 지연으로 원문 표시", " · Translation unavailable") }

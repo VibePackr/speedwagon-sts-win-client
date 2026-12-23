@@ -23,6 +23,7 @@ struct SettingsView: View {
     @Bindable var model: Client
     @State private var clientID = ""
     @State private var secret = ""
+    @AppStorage("fairyMotionEnabled") private var animateFairy = true
     private var t: (String, String) -> String { model.t }
     var body: some View {
         Form {
@@ -35,6 +36,9 @@ struct SettingsView: View {
                     Text(t("시스템 설정", "System")).tag("")
                     Text("한국어").tag("ko")
                     Text("English").tag("en")
+                }
+                if Finish.customFairy == nil {
+                    Toggle(t("요정 애니메이션", "Animate fairy"), isOn: $animateFairy)
                 }
             }
             if model.local {

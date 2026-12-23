@@ -110,6 +110,7 @@ import SwiftUI
     print("PASS · receiving a guest stroke, ignoring expired rooms, board JPEG encoding")
     print("PASS · board scaling, clamping, clear, undo, redo, PNG · \(cg.width) × \(cg.height)")
     try await BoardUpdates.check(initial)
+    try await FairyChecks.check(initial)
 }
 
 do { try await checkMeeting() }
