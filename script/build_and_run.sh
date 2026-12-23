@@ -25,7 +25,8 @@ if [[ "$mode" == --test || "$mode" == --test-report || "$mode" == --test-dialogu
     .build/ReportTests "$mode"
     if [[ "$mode" == --test-report ]]; then exit 0; fi
     swiftc -target arm64-apple-macos14.0 "$mac"/Models/*.swift "$mac"/Stores/*.swift \
-        "$mac"/Services/{Devices,CaptionCheck,ReportDocument,ReportWriter,Transcript}.swift tests/Meeting/main.swift -o .build/MeetingTests
+        "$mac"/Services/{BoardCapture,Devices,CaptionCheck,ReportDocument,ReportWriter,Transcript}.swift \
+        "$mac"/Views/{BoardView,ConsoleSurface,LinkControl}.swift tests/Meeting/*.swift -o .build/MeetingTests
     .build/MeetingTests
     swiftc "$mac/Services/CaptionCheck.swift" tests/macOS/main.swift -o .build/CaptionCheckTests
     .build/CaptionCheckTests

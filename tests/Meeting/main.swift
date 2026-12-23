@@ -12,7 +12,8 @@ import SwiftUI
     let config = ClientConfiguration(settingsVersion: 1, serverUrl: "", uiLanguage: "ko", engineMode: "local",
         local: LocalOptions(sttModel: "", ttsModel: "", sttHintKo: "", ttsSteps: 1, threads: 1,
                             ttsSpeed: 1, ttsSpeedEn: 1, ttsMaxSpeed: 1, sttGpu: false), pipelines: [mic, speakers])
-    let client = Client(Initial(settings: config, korean: true, voices: [:], installation: Installation(bytes: 0, count: 0), root: "/tmp")) { _ in }
+    let initial = Initial(settings: config, korean: true, voices: [:], installation: Installation(bytes: 0, count: 0), root: "/tmp")
+    let client = Client(initial) { _ in }
     @MainActor func send(_ id: Int, _ text: String? = nil) {
         var message: [String: Any] = ["id": id, "kind": "stopped"]
         if let text {
@@ -95,6 +96,7 @@ import SwiftUI
     listener.cancel()
     print("PASS · receiving a guest stroke, ignoring expired rooms, board JPEG encoding")
     print("PASS · board scaling, clamping, clear, undo, redo, PNG · \(cg.width) × \(cg.height)")
+    try await BoardUpdates.check(initial)
 }
 
 do { try await checkMeeting() }

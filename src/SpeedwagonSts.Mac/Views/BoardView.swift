@@ -83,13 +83,14 @@ struct BoardView: View {
             else { hideTools = false }
         }
         .onReceive(model.links.incoming) { drawing.wrappedValue.commit($0) }
-        .background {
-            if model.links.peers > 0 {
-                Color.clear.onReceive(Timer.publish(every: 0.15, on: .main, in: .common).autoconnect()) { _ in
-                    // Only the canvas is rasterized. No toolbar, invitation links or other window contents.
-                    let render = ImageRenderer(content: surface.frame(width: 1280, height: 720))
-                    if let image = render.cgImage { model.links.publish(image) }
-                }
+        // Frequent capture and pen updates rebuild the view faster than the send interval.
+        // Keep the sender alive as long as there is a participant, across those rebuilds.
+        .task(id: model.links.peers > 0) {
+            while !Task.isCancelled, model.links.peers > 0 {
+                // Only the canvas is rasterized. No toolbar, invitation links or other window contents.
+                let render = ImageRenderer(content: surface.frame(width: 1280, height: 720))
+                if let image = render.cgImage { model.links.publish(image) }
+                try? await Task.sleep(for: .milliseconds(150))
             }
         }
         .onDisappear { model.stopSharing(); capture.stop(); overlay = BoardDrawing(); showingScreen = false; hideTools = false }
