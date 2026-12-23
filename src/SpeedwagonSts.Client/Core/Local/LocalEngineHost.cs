@@ -6,6 +6,9 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json.Nodes;
+#if MACOS
+using System.Text.RegularExpressions;
+#endif
 
 namespace SpeedwagonSts.Client.Core.Local;
 
@@ -253,18 +256,23 @@ public sealed class LocalEngineHost : IAsyncDisposable
     readonly Queue<(string English, string Korean)> _examples = new();
     public void BeginConversation() { lock (_examples) _examples.Clear(); }
 
+    // A longer example can make the translator complete a fragment with a previous
+    // sentence or value. Keep multi-sentence and numeric examples out of the prompt.
+    internal static bool IsReferenceText(string text) =>
+        text.Length is > 0 and <= 180 && !text.Any(char.IsDigit) &&
+        !Regex.IsMatch(text, @"[\r\n]|[.!?。？！]\s*\p{L}");
+
     string References(string text, bool toKorean)
     {
-        if (!toKorean) return "";
-        var words = System.Text.RegularExpressions.Regex.Matches(text.ToLowerInvariant(), @"\b[a-z]{4,}\b")
+        if (!toKorean || Regex.Count(text, @"\b[a-zA-Z]+(?:['’][a-zA-Z]+)?\b") < 3) return "";
+        var words = Regex.Matches(text.ToLowerInvariant(), @"\b[a-z]{4,}\b")
             .Select(m => m.Value).Except(["this", "that", "what", "have", "will", "from", "with", "your",
                 "they", "then", "about", "when", "would", "there", "their", "should", "could", "were", "need"]).ToArray();
         if (words.Length == 0) return "";
         lock (_examples)
         {
             var hints = _examples.Reverse().Where(pair => words.Any(word =>
-                System.Text.RegularExpressions.Regex.IsMatch(pair.English, @"\b" + word + @"\b",
-                    System.Text.RegularExpressions.RegexOptions.IgnoreCase)))
+                Regex.IsMatch(pair.English, @"\b" + word + @"\b", RegexOptions.IgnoreCase)))
                 .Take(2).Select(pair => $"{pair.English} translates to {pair.Korean}").ToArray();
             return hints.Length == 0 ? "" : "Reference the following translations:\n" + string.Join("\n", hints) + "\n\n";
         }
@@ -311,7 +319,7 @@ public sealed class LocalEngineHost : IAsyncDisposable
         }
         var result = sb.ToString().Trim();
 #if MACOS
-        if (text.Length is > 0 and <= 180 && result.Length is > 0 and <= 180)
+        if (IsReferenceText(text) && IsReferenceText(result))
         {
             lock (_examples)
             {

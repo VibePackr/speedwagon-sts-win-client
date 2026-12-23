@@ -31,6 +31,9 @@ internal static class SmokeTests
             Check(LocalEngineHost.TranscriptLanguage(phrase, "ko") == "en", phrase);
         Check(LocalEngineHost.TranscriptLanguage("GitHub에서 확인할게요.", "ko") == "ko", "Mixed Korean");
         Check(LocalEngineHost.TranscriptLanguage("네.", "ko") == "ko", "Short Korean");
+        Check(LocalEngineHost.IsReferenceText("We will launch the product.") &&
+              !LocalEngineHost.IsReferenceText("The meetings? It's nine tomorrow morning.") &&
+              !LocalEngineHost.IsReferenceText("내일 아침 9시에 만나요."), "Translation reference filter");
         var mic = new PipelineSettings();
         SpeakerGuard.Rendered(new byte[3840]);
         Check(!SpeakerGuard.Mute(mic, true), "Idle output muted capture");
@@ -218,7 +221,7 @@ internal static class SmokeTests
         host.Log += Console.WriteLine;
         if (install) await LocalEngineInstaller.InstallAsync(host.Settings, new Progress(), ct);
         var clock = Stopwatch.StartNew();
-        await host.EnsureStartedAsync(3800, ct);
+        await host.EnsureStartedAsync(new PipelineSettings().MaxChunkMs, ct);
         Console.WriteLine($"Ready · {clock.Elapsed.TotalSeconds:F1} s");
         foreach (var (lang, phrase, target) in new[]
         {
@@ -236,8 +239,49 @@ internal static class SmokeTests
             var speech = host.Synthesize(translation, target, "M1");
             Check(speech.DurationMs > 100, "Missing speech");
             Console.WriteLine($"{lang} {stt.Device} · {stt.Text} → {translation} · {speech.DurationMs} ms");
+            if (lang == "en") await AppCaptionsAsync(host, audio, ct);
         }
         await FeedbackAsync(host, ct);
+        host.BeginConversation();
+        await host.TranslateAsync("The meetings? It's nine tomorrow morning.", "ko", _ => { }, ct);
+        var followUp = await host.TranslateAsync("The meetings?", "ko", _ => { }, ct);
+        Check(followUp.Contains("회의") && !followUp.Any(char.IsDigit) && !followUp.Contains("아홉") &&
+              !followUp.Contains("내일") && !followUp.Contains("아침"), "Previous time leaked into a short question");
+        Console.WriteLine($"PASS · short question without the previous time · {followUp}");
+    }
+
+    // Use synthetic samples in the app capture format. Never start ScreenCaptureKit in a smoke test.
+    static async Task AppCaptionsAsync(LocalEngineHost host, byte[] wav, CancellationToken ct)
+    {
+        host.BeginConversation();
+        var settings = new PipelineSettings {
+            SourceLang = "en", InputKind = InputKind.AppAudio, ProcessName = "example.player", TtsPlayback = TtsPlayback.Off
+        };
+        using var source = await CaptureSourceFactory.CreateAsync(settings);
+        Check(source.Description == settings.ProcessName && source.WaveFormat.SampleRate == 48000 &&
+              source.WaveFormat.Channels == 1 && source.WaveFormat.Encoding == WaveFormatEncoding.IeeeFloat, "App audio format");
+        await using var session = new LocalSession(host, () => settings);
+        var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        string caption = "";
+        int spoken = 0;
+        session.StateChanged += state => { if (state == ConnectionState.Ready) ready.TrySetResult(); };
+        session.MessageReceived += e =>
+        {
+            if (e.Str("type") == "translation" && e.Str("target_lang") == "ko") caption += " " + e.Str("text");
+        };
+        session.AudioReceived += (_, _) => Interlocked.Increment(ref spoken);
+        session.Start();
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(15), ct);
+        var framer = new Pcm16kFramer(source.WaveFormat);
+        framer.FrameReady += (bytes, _) => Check(session.TrySendAudio(bytes), "App audio session not ready");
+        var samples = Mp3Decoder.DecodeMono(wav, source.WaveFormat.SampleRate);
+        var pcm = MemoryMarshal.AsBytes(samples.AsSpan()).ToArray();
+        foreach (var block in pcm.Chunk(960 * sizeof(float))) framer.Write(block, 0, block.Length);
+        var silence = new byte[source.WaveFormat.AverageBytesPerSecond / 4];
+        framer.Write(silence, 0, silence.Length);
+        Check(await session.FlushAsync(TimeSpan.FromSeconds(30)), "App captions timeout");
+        Check(caption.Any(c => c is >= '가' and <= '힣') && spoken == 0, "App captions only");
+        Console.WriteLine($"PASS · synthetic 48 kHz app audio → Korean captions, no playback · {caption.Trim()}");
     }
 
     static async Task FeedbackAsync(LocalEngineHost host, CancellationToken ct)
