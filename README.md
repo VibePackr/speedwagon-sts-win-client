@@ -2,7 +2,11 @@
 
 **회의와 영상에서 한국어와 영어를 실시간으로 통역하는 Mac 앱입니다.** 마이크로 말한 내용을 상대방에게 들려주거나, 브라우저와 회의 앱의 소리를 한국어 자막과 음성으로 받아볼 수 있습니다.
 
-[한국어 시작 안내](README.ko.md) · [기능별 사용 설명서](docs/macOS.md) · [English](#english-quick-start)
+[한국어 시작 안내](README.ko.md) · [화면으로 보는 기능](docs/macOS-screenshots.md) · [기능별 사용 설명서](docs/macOS.md) · [English](#english-quick-start)
+
+[![전시 부스 회의 예시에서 한국어·영어·일본어 자막과 피트·달러 자동 환산을 표시한 Speedwagon STS](docs/images/macos/conversation.png)](docs/macOS-screenshots.md)
+
+[미니 창과 앱 소리](docs/macOS-screenshots.md#영상-자막) · [진행자 보드와 참가자 브라우저](docs/macOS-screenshots.md#다국어-회의) · [대화 보고서](docs/macOS-screenshots.md#보고서)
 
 | 하고 싶은 일 | 시작 방법 |
 | --- | --- |
@@ -41,7 +45,7 @@ Choose **On device → Download** in engine settings. Use **One phrase** to try 
 
 The globe adds subtitles for this Mac. Use **Convert** (⇧⌘U) for currency and units. A **Board** link (⇧⌘B) shares the canvas. Turn on captions and replies separately. With local models installed, guests can type or hold the microphone button for up to 12 seconds on HTTPS. Choose a local browser voice to hear new captions. Anyone with either link can see shared material. End sharing when done.
 
-[Original project](https://github.com/gnh1201/speedwagon-sts-win-client) · [Windows documentation](https://github.com/VibePackr/speedwagon-sts-win-client/blob/main/README.md)
+[Feature screenshots](docs/macOS-screenshots.md) · [Original project](https://github.com/gnh1201/speedwagon-sts-win-client) · [Windows documentation](https://github.com/VibePackr/speedwagon-sts-win-client/blob/main/README.md)
 
 ## License
 

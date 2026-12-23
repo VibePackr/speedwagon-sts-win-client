@@ -1,6 +1,6 @@
 # Speedwagon STS 맥용 시작 안내
 
-[설치와 실행](README.md#mac에서-시작하기) · [상세 설명서](docs/macOS.md) · [English](README.md#english-quick-start)
+[설치와 실행](README.md#mac에서-시작하기) · [기능별 화면 10장](docs/macOS-screenshots.md) · [상세 설명서](docs/macOS.md) · [English](README.md#english-quick-start)
 
 처음에는 통역할 소리 하나만 선택해 보세요. 영상 통역에는 브라우저 소리만, 내 발언을 통역할 때는 마이크가 필요합니다.
 
@@ -20,6 +20,8 @@
 
 브라우저의 다른 탭 소리도 함께 들어올 수 있습니다. 통역할 영상 외의 탭은 음소거하세요. 자막만 작게 보려면 **미니**를 누르세요.
 
+<a href="docs/macOS-screenshots.md#영상-자막"><img src="docs/images/macos/mini.png" alt="최근 자막과 단위 환산값이 표시된 미니 창" width="368"></a>
+
 ## 양방향 회의
 
 | 방향 | Speedwagon 입력 | Speedwagon 출력 | 회의 앱 |
@@ -36,6 +38,8 @@
 3. **자막과 답변 → 자막 공유 및 답변 허용**을 켭니다. 보기 전용 링크로도 답변할 수 있습니다. 함께 그리기 링크는 필기를 추가로 허용합니다.
 4. 참가자는 브라우저에서 **내 프로필**로 사진과 이름을 선택하고 자막 언어와 답변 언어를 따로 고릅니다. **듣기**는 기기에 해당 음성이 있을 때 켤 수 있습니다.
 5. 짧은 답은 **글로 답하기**에 씁니다. 인터넷 HTTPS 링크에서 **마이크 허용**을 한 뒤 **누르고 말하기**를 길게 누릅니다. 녹음 표시가 뜨면 말하세요. 놓거나 12초가 되면 보내고 Esc로 취소합니다.
+
+[![예시 부스 배치도와 통역 자막이 함께 보이는 참가자 화면](docs/images/macos/participant.png)](docs/macOS-screenshots.md#브라우저에서-참가하기)
 
 링크를 가진 사람은 누구나 참여할 수 있습니다. [공유되는 항목과 지원 언어](docs/macOS.md#다국어-자막과-참가자-답변)를 확인하세요.
 
