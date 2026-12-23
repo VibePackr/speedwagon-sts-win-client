@@ -1,12 +1,20 @@
 # Speedwagon STS for macOS
 
-**회의와 영상에서 한국어와 영어를 실시간으로 통역하는 Mac 앱입니다.** 마이크로 말한 내용을 상대방에게 들려주거나, 브라우저와 회의 앱의 소리를 한국어 자막과 음성으로 받아볼 수 있습니다.
+**Mac에서 한국어와 영어를 실시간으로 통역합니다.** 영어로 진행되는 회의나 YouTube 영상에 한국어 자막을 띄우고, 내가 한국어로 말하면 영어 음성으로 들려줍니다. 화면 한쪽에 미니 창을 두거나 요정을 눌러 한 문장씩 통역할 수도 있습니다.
 
-[한국어 시작 안내](README.ko.md) · [화면으로 보는 기능](docs/macOS-screenshots.md) · [기능별 사용 설명서](docs/macOS.md) · [English](#english-quick-start)
+[Windows용 Speedwagon STS](https://github.com/gnh1201/speedwagon-sts-win-client)를 Apple Silicon Mac으로 옮긴 공개 포크입니다. 로컬 모델을 설치하면 인터넷 연결 없이 이 Mac에서 음성 인식, 번역, 음성 합성까지 처리합니다.
+
+[Mac 설치](#mac에서-시작하기) · [한국어 시작 안내](README.ko.md) · [기능별 화면 10장](docs/macOS-screenshots.md) · [전체 설명서](docs/macOS.md) · [English](#english-quick-start)
 
 [![전시 부스 회의 예시에서 한국어·영어·일본어 자막과 피트·달러 자동 환산을 표시한 Speedwagon STS](docs/images/macos/conversation.png)](docs/macOS-screenshots.md)
 
+회의 중 상대방이 “It’s 10 feet wide and 6 feet deep”이라고 말하면, 자막 바로 아래에 **폭 3.048 m, 깊이 약 1.829 m**가 표시됩니다. 배송비가 **50달러**라면 원화 환산값을 눌러 환율 기준일을 확인할 수 있습니다. 환율을 갱신할 때는 인터넷을 사용합니다.
+
+**함께 회의할 때**는 공유 보드에 도면을 띄우고 그 위에 표시해 보세요. 진행자가 자막 공유와 답변을 허용하면 참가자는 브라우저에서 각자 자막 언어를 고르고 글이나 음성으로 답할 수 있습니다. 회의가 끝나면 결정 사항과 후속 조치를 실제 발언과 대조하고 보고서를 PDF로 저장할 수 있습니다.
+
 [미니 창과 앱 소리](docs/macOS-screenshots.md#영상-자막) · [진행자 보드와 참가자 브라우저](docs/macOS-screenshots.md#다국어-회의) · [대화 보고서](docs/macOS-screenshots.md#보고서)
+
+## 사용 목적별 안내
 
 | 하고 싶은 일 | 시작 방법 |
 | --- | --- |
@@ -39,7 +47,7 @@ open "dist/Speedwagon STS.app"
 
 ## English quick start
 
-This branch contains the Korean ↔ English interpreter for Apple Silicon Macs running macOS 14 or later. Install Xcode and the .NET 10 SDK, then run the commands above. The app uses a local development signature.
+Speedwagon STS captions English videos in Korean and speaks your Korean responses in English. After installing the models, you can run both directions offline on an Apple Silicon Mac with macOS 14 or later. Install Xcode and the .NET 10 SDK, then run the commands above. The app uses a local development signature.
 
 Choose **On device → Download** in engine settings. Click the fairy or **One phrase** to try microphone input. Turn off **Animate fairy** in settings for a still image. For video captions, select your browser under **Input → Audio → One app**, choose **English → Korean** and **Captions only**, then start just that direction. For a two-way meeting, check both sets of devices before choosing **Start all**.
 
