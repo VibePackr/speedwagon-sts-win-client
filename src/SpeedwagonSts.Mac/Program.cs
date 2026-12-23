@@ -7,6 +7,11 @@ using SpeedwagonSts.Client.Core.Local;
 try
 {
     if (args is ["--supervise", _, ..]) return await MacEngines.RunChild(args);
+    if (args is ["--test-access"])
+    {
+        SmokeTests.AccessComponent();
+        return 0;
+    }
     if (args is ["--test"])
     {
         await SmokeTests.BasicAsync();

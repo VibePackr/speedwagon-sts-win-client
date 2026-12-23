@@ -7,12 +7,7 @@ app="$PWD/dist/Speedwagon STS.app"
 out="$app/Contents/MacOS"
 exe="$out/SpeedwagonSTS"
 case "$mode" in
-    run|--debug|--verify|--logs|--telemetry)
-        # Only stop this checkout's GUI. Its engine supervisors watch for pipe closure.
-        for pid in $(pgrep -x SpeedwagonSTS || true); do
-            if [[ "$(ps -p "$pid" -o command=)" == "$exe" ]]; then kill "$pid"; fi
-        done ;;
-    --build|--test|--test-local|--test-report|--test-dialogue) ;;
+    run|--debug|--verify|--logs|--telemetry|--build|--test|--test-local|--test-report|--test-dialogue) ;;
     *) echo "Usage: $0 [--build|--test|--test-local|--test-report|--test-dialogue|--verify|--debug|--logs|--telemetry]" >&2; exit 2 ;;
 esac
 mkdir -p .build dist
@@ -52,13 +47,41 @@ for library in "$bin"/*.dylib; do codesign --force --sign - "$library"; done
 codesign --force --sign - "$bundle"
 codesign --verify --strict "$bundle"
 nm -gU "$bin/libSpeedwagonMac.dylib" | grep " _sw_run$" >/dev/null
+# A .NET single-file app opens its own executable again for delayed assembly loads.
+# Run tests in the signed staging bundle. Replacing a live app can break sign-in.
+"$bin/SpeedwagonSTS" --test-access
+case "$mode" in
+    --test|--test-local) "$bin/SpeedwagonSTS" "$mode"; exit 0 ;;
+    --test-dialogue) "$bin/SpeedwagonSTS" "$mode"; .build/MeetingTests --test-dialogue; exit 0 ;;
+esac
+
+gui_processes() {
+    ps -axww -o pid=,command= | awk -v path="$1/Contents/MacOS/SpeedwagonSTS" '{
+        id=$1; sub(/^[[:space:]]*[0-9]+[[:space:]]+/, "")
+        if ($0 == path || index($0, path " -psn_") == 1) print id
+    }'
+}
+live="$(gui_processes "$app")"
+if [[ -n "$live" && "$mode" == --build ]]; then
+    mkdir -p "$PWD/dist/Next"
+    app="$PWD/dist/Next/Speedwagon STS.app"
+    live="$(gui_processes "$app")"
+    echo "Speedwagon STS is running. Saving the new build under dist/Next." >&2
+elif [[ -n "$live" ]]; then
+    # Relaunch modes have always stopped this checkout. Wait for exit before replacing files.
+    for pid in $live; do kill "$pid"; done
+    for ((attempt=0; attempt<50; attempt++)); do
+        live="$(gui_processes "$app")"
+        if [[ -z "$live" ]]; then break; fi
+        sleep 0.1
+    done
+fi
+if [[ -n "$live" ]]; then echo "Cannot replace the running app at $app" >&2; exit 1; fi
 if [[ -d "$app" ]]; then mv "$app" "$stage/previous.app"; fi
 mv "$bundle" "$app"
 echo "$app"
 case "$mode" in
     --build) ;;
-    --test|--test-local) "$exe" "$mode" ;;
-    --test-dialogue) "$exe" "$mode"; .build/MeetingTests --test-dialogue ;;
     --debug) lldb -- "$exe" ;;
     --logs|--telemetry)
         /usr/bin/open -n "$app"

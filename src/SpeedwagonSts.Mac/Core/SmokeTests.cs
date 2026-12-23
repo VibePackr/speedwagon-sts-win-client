@@ -25,8 +25,24 @@ internal static class SmokeTests
         if (!pass) throw new InvalidOperationException(detail);
     }
 
+    // Exercise the same package and token-opening path used after browser sign-in.
+    // This uses ephemeral local data only. No HTTP, browser, account or Keychain access.
+    public static void AccessComponent()
+    {
+        var (client, clientPublic) = NaCl.Curve25519XSalsa20Poly1305.KeyPair();
+        var (server, serverPublic) = NaCl.Curve25519XSalsa20Poly1305.KeyPair();
+        using var sender = new NaCl.Curve25519XSalsa20Poly1305(server, clientPublic);
+        var fixture = "offline sign-in check"u8;
+        var sealedValue = new byte[24 + 16 + fixture.Length];
+        System.Security.Cryptography.RandomNumberGenerator.Fill(sealedValue.AsSpan(0, 24));
+        sender.Encrypt(sealedValue.AsSpan(24), fixture, sealedValue.AsSpan(0, 24));
+        Check(fixture.SequenceEqual(AccessLogin.Open(sealedValue, serverPublic, client)), "Access component");
+        Console.WriteLine("PASS · Cloudflare Access · " + typeof(NaCl.Curve25519XSalsa20Poly1305).Assembly.GetName().Name);
+    }
+
     public static async Task BasicAsync()
     {
+        AccessComponent();
         foreach (var phrase in new[] { "bigger.", "The weather over there.", "over there.", "The weather over there, bigger." })
             Check(LocalEngineHost.TranscriptLanguage(phrase, "ko") == "en", phrase);
         Check(LocalEngineHost.TranscriptLanguage("GitHub에서 확인할게요.", "ko") == "ko", "Mixed Korean");
